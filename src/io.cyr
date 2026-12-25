@@ -310,8 +310,9 @@ fn n_stream_reader_open(path) {
 # read_chunk(chunk_frames) -> vec of interleaved f64 samples (empty when exhausted), or 0 when
 # the chunk cannot be allocated.
 #
-# The chunk is sized up front and copied a sample (8 bytes) at a time -- the stdlib memcpy is a
-# byte loop, 11.6 ms for this file. It was vec_push per sample from vec_new(), so a whole-file
+# The chunk is sized up front and copied a sample (8 bytes) at a time -- the stdlib memcpy was a
+# byte loop, 11.6 ms for this file, until cyrius 6.7.19 gave it the same 8-byte step. It was
+# vec_push per sample from vec_new(), so a whole-file
 # chunk paid the doubling chain: 16.78 MB of heap and 15.9 ms for a 10 s stereo file whose
 # samples are 7.06 MB, now 7.06 MB and 1.7 ms (512-frame chunks: 15.6 ms -> 1.7 ms per file).
 fn n_stream_reader_read_chunk(reader, chunk_frames) {

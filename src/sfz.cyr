@@ -1,5 +1,5 @@
 # sfz.cyr -- SFZ text parser (v1 + v2 subset)
-# Requires: alloc, vec, str (str_*), string, math (f64_*, f64_parse), byte ops (load8),
+# Requires: alloc, vec, str (str_*), string, math (f64_*, f64_parse_n), byte ops (load8),
 #           hashmap (map_new_str / map_get_or / map_set), sample, zone (n_zone_*),
 #           instrument (n_instrument_*), envelope (n_adsr_config_from_seconds), loop_mode (LOOP_*)
 #
@@ -236,29 +236,6 @@ fn sfz_i32(s, out) {
     return 1;
 }
 
-# n_sfz_parse_span(p, n, out) -> 1 and the f64 bits of the validated token p[0..n) in out, or 0.
-#
-# The stdlib's span form, f64_parse_n, only arrived in cyrius 6.7.9, and nidhi's consumers may be
-# on 6.7.5. f64_parse reads a NUL-terminated string with the same grammar and rounding (on 6.7.18
-# it IS f64_parse_n over the span up to the NUL), and a validated token holds no NUL, so the bits
-# are identical. The copy goes on the stack for an ordinary token. Only a token of 64 bytes or more,
-# which takes a hostile file, copies to the heap.
-fn n_sfz_parse_span(p, n, out) {
-    var buf[64];
-    if (n < 64) {
-        memcpy(&buf, p, n);
-        store8(&buf + n, 0);
-        store64(out, f64_parse(&buf));
-        return 1;
-    }
-    var h = alloc(n + 1);
-    if (h == 0) { return 0; }
-    memcpy(h, p, n);
-    store8(h + n, 0);
-    store64(out, f64_parse(h));
-    return 1;
-}
-
 # parse a Str as f64. Returns 1 + writes bits to out, or 0.
 #
 # f64_parse_ok stops at the first character it cannot use and reports success on the
@@ -280,14 +257,16 @@ fn sfz_f64(s, out) {
     if (c0 == 45) { i = 1; }
     if (i >= len) { return 0; }
 
-    # inf / infinity / nan (case-insensitive) -- Rust accepts all three. Compared in place and
-    # parsed through n_sfz_parse_span: this path used to build three lowercased heap copies and a
+    # inf / infinity / nan (case-insensitive) -- Rust accepts all three. Compared and parsed in
+    # place (f64_parse_n takes a span): this path used to build three lowercased heap copies and a
     # heap NUL-terminated copy of every float token, all of it never reclaimed.
     var rp = data + i;
     var rn = len - i;
-    if (n_sfz_span_eq_nocase(rp, rn, "inf") == 1) { return n_sfz_parse_span(data, len, out); }
-    if (n_sfz_span_eq_nocase(rp, rn, "infinity") == 1) { return n_sfz_parse_span(data, len, out); }
-    if (n_sfz_span_eq_nocase(rp, rn, "nan") == 1) { return n_sfz_parse_span(data, len, out); }
+    var word = 0;
+    if (n_sfz_span_eq_nocase(rp, rn, "inf") == 1) { word = 1; }
+    if (n_sfz_span_eq_nocase(rp, rn, "infinity") == 1) { word = 1; }
+    if (n_sfz_span_eq_nocase(rp, rn, "nan") == 1) { word = 1; }
+    if (word == 1) { store64(out, f64_parse_n(data, len)); return 1; }
 
     var digits = 0;
     while (i < len) {
@@ -331,8 +310,9 @@ fn sfz_f64(s, out) {
     }
     if (i != len) { return 0; }
     # The whole token has been validated, so parsing exactly this span returns what f64_parse_ok
-    # on a heap NUL-terminated copy did, bit for bit.
-    if (n_sfz_parse_span(data, len, out) == 0) { return 0; }
+    # on a NUL-terminated copy did, bit for bit. No copy is made: until 2.3.1 a token of 64 bytes
+    # or more went through the heap, and a refused copy dropped the opcode.
+    store64(out, f64_parse_n(data, len));
     # Normalise -0.0 to +0.0. sfz_inh decides "was this opcode explicitly set?" by comparing
     # the stored value against the default as a RAW BIT PATTERN, and -0.0 is 0x8000...0, which
     # is not bit-equal to +0.0. The oracle compared with `== 0.0`, where -0.0 IS equal -- so
@@ -946,8 +926,9 @@ fn n_sfz_to_zones(f, sample_rate) {
     var nreg = vec_len(regions);
     var i = 0;
     while (i < nreg) {
-        # Word copy: the stdlib memcpy moves a byte per iteration, and copying the 312-byte
-        # record that way made to_zones 1.6x slower than the heap clone it replaced.
+        # Word copy, not memcpy: when this was written the stdlib's moved a byte per iteration, and
+        # that made to_zones 1.6x slower than the heap clone it replaced. (memcpy moves 8 bytes at a
+        # time since cyrius 6.7.19. The record is whole words either way.)
         var src = vec_get(regions, i);
         var w = 0;
         while (w < nw) {
@@ -1051,10 +1032,13 @@ fn n_sfz_to_zones(f, sample_rate) {
 }
 
 # shallow clone of a region (copy every slot; the cc_modulations vec is shared by reference,
-# matching how to_zones only reads it).
+# matching how to_zones only reads it). 0 when the allocation is refused, or `src` is 0 or an
+# error code.
 #must_use
 fn n_sfz_clone_region(src) {
+    if (src <= 0) { return 0; }
     var r = alloc(sizeof(NSfzRegion));
+    if (r == 0) { return 0; }
     var n = sizeof(NSfzRegion) / 8;
     var i = 0;
     while (i < n) {

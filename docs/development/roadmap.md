@@ -4,13 +4,14 @@
 > Shipped work lives in [`CHANGELOG.md`](../../CHANGELOG.md); current state is in
 > [`state.md`](state.md); decisions are in [`docs/adr/`](../adr/).
 
-Current: **2.3.0**. Each minor release below has one theme, and each item says why it is there.
+Current: **2.3.1**. Each minor release below has one theme, and each item says why it is there.
 
 - **The order is by harm, then readiness.** 2.4.0 fixes the largest audible SFZ gap, but needs a
   design ADR first. 2.5.0 adds capability no consumer is blocked on yet. 2.6.0 holds the oracle
   behaviours the maintainer deferred in 2.2.2.
 - **Patch releases (2.x.y)** carry dependency and toolchain bumps and repairs on whichever line is
-  current, as 2.2.1 and 2.2.2 did. A patch release does not move the consumer's cyrius floor.
+  current, as 2.2.1, 2.2.2 and 2.3.1 did. A patch release does not move the consumer's cyrius floor
+  past what the dependencies need. 2.3.1's is 6.7.23, because hisab 3.6.0 needs it.
 - **An oracle divergence needs an ADR.** Any item that changes what the Rust oracle did gets one,
   plus a CHANGELOG section that says what moved.
 
@@ -49,8 +50,10 @@ New capability, with additive API. No consumer is blocked on either today.
       - there is no 2^26 ceiling.
 
       On a 10 s file the first chunk costs 332 KB and 0.28 ms, against 10.3 MB and 6.1 ms today.
-      The total heap still equals the decoded size, because the allocator never frees. What it
-      takes:
+      (Measured with shravan 2.12.4; 2.12.7 has the same functions.) The total heap still equals the
+      decoded size, unless the host runs the whole read in an allocation scope and resets it, which
+      cyrius has since 6.7.19 (`alloc_push`). A scope per chunk does not work: a shravan decoder has
+      to be fed in the scope it was created in. What it takes:
       - an fd kept on the reader and closed at EOF, or a new close API;
       - channels taken from the HEADER event;
       - `total_frames` known only from the header until EOF (0 for pipes), which suspends the
@@ -92,9 +95,10 @@ deferred the first two then. Each is small, and each changes sound, so each need
 
 | Item | Schedule it when | Why it waits |
 |---|---|---|
-| **The remaining unprefixed names** (80 by ADR 0005's 2.2.2 count) | a release with nothing else in it | [ADR 0005](../adr/0005-namespace-prefix-scope.md). 0 collisions measured: all 306 of nidhi's top-level names against the 9,579 in `lib/` (2.3.0), so the benefit is purely preventive. 2.3.0's SF2 rewrite swapped the five `Sf2*` record structs and eight helpers for twelve `sf2_*` field readers, so the `Sf2*` family is now only `Sf2Preset`, `Sf2Ctx` and friends. The naming questions are not mechanical (`nvf_*` already starts with `n` but not `n_`; `Sf2Preset` -> `NSf2Preset` is consistent and ugly), and a partially applied rename in a flat-namespace language is a live hazard, not a cosmetic one. The ADR lists the per-family decisions needed first. |
+| **The remaining unprefixed names** (69 of 305 in 2.3.1) | a release with nothing else in it | [ADR 0005](../adr/0005-namespace-prefix-scope.md). The count is every top-level `fn`, `var` and `struct` in `src/` that starts with neither `n_` nor `N`; earlier releases wrote 80, which this rule does not give for them either (70 in 2.2.2, 69 in 2.3.0). 0 collisions measured: all 305 of nidhi's top-level names against the 12,995 in `lib/`, enum members included (2.3.1), so the benefit is purely preventive. 2.3.0's SF2 rewrite swapped the five `Sf2*` record structs and eight helpers for twelve `sf2_*` field readers, so the `Sf2*` family is now only `Sf2Preset`, `Sf2Ctx` and friends. The naming questions are not mechanical (`nvf_*` already starts with `n` but not `n_`; `Sf2Preset` -> `NSf2Preset` is consistent and ugly), and a partially applied rename in a flat-namespace language is a live hazard, not a cosmetic one. The ADR lists the per-family decisions needed first. |
+| **`#must_use` on the functions that can fail and lack it** | the next minor release | [CONTRIBUTING](../../CONTRIBUTING.md) asks for it on every fallible function. On an existing function it is an API change, as 2.3.0 counted it for `n_recorder_write`: a caller that drops the result gets a new warning. So 2.3.1, a patch, did not add it. Of the functions a host calls, it is missing on `n_trim_silence` and `n_sample_detect_onsets` (fallible since 2.3.1), `n_instrument_add_zone`, `n_engine_set_instrument` / `_bank` / `_adsr`, `n_sfz_apply_opcode`, `n_stream_reader_read_chunk` / `_read_all`, and the two builders that copy a config, `n_zone_with_adsr` and `n_zone_with_filter_envelope`. |
 | **Voice-major block render** | a redesign with real invariant hoisting | The headline claim was **refuted by measurement**: alone, it makes 64-voice low-pass *worse* (17.734 -> 18.273 ms). The genuine 2.4x is only the many-idle-slots case (1 voice in 64: 441.7 -> 180.3 µs). 2.0.7 and 2.2.2 took most of the per-voice win by other means. Redo only with real invariant hoisting, a mandatory output-length guard, and mono coverage. |
-| **Serde** | a consumer needs to persist a config | [ADR 0003](../adr/0003-serde-is-not-ported.md). A feature, not a repair. `NZone` has 34 fields against a 16-field derive guidance, and with no traits there is no `Deserialize` to derive, so every type needs a hand-written `from_json` and a round-trip test. |
+| **Serde** | a consumer needs to persist a config | [ADR 0003](../adr/0003-serde-is-not-ported.md). A feature, not a repair. The language no longer blocks it: on cyrius 6.7.24 both `#derive(Serialize)` and `#derive(Deserialize)` take `NZone`'s 34 fields, and a copy of the struct came back from JSON with every bit in place. What is left is a decision on how f64 fields and the `adsr` / `fileg` pointers are written, and a round-trip test per type. |
 
 ## Not planned — decided, with the reason, so they are not re-opened blind
 

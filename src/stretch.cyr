@@ -1,5 +1,6 @@
 # stretch.cyr -- time-stretching (WSOLA / OLA), pitch-preserving
-# Requires: alloc, vec, math (f64_*, f64_cos/ceil/round/floor), f64_util (n_is_finite)
+# Requires: alloc, vec, math (f64_*, f64_cos/ceil/floor),
+#           f64_util (n_is_finite, n_round_half_away, n_vec_with_cap)
 #
 # Ports rust-old/src/stretch.rs. Pure f64 array math, no naad dependency. Buffers are stdlib
 # vecs of f64 bit patterns. StretchMode PhaseVocoder falls back to WSOLA (unimplemented in Rust too).
@@ -137,7 +138,7 @@ fn n_normalize_by_window_sum(output, window_sum) {
 # 4,210,528 bytes, 2.8 MB of it dead copies; sized once it is 1,444,168. Worse, vec_push ENDS THE
 # PROCESS when a grow is refused, so a request n_stretch_fits accepts could still exit(1):
 # measured under a 4 GB limit, OLA of 4096 frames x40000 died in the zero-fill, and sized once it
-# returns all 163,840,000 samples. A refusal here is an empty result instead.
+# returns all 163,840,000 samples. A refusal is a 0 here, not an exit.
 #
 # Same shape as naad_vec_zeros: it relies on the {data, len, cap} header lib/vec.cyr documents,
 # and tests/stretch.tcyr pins that the result is an ordinary vec (len n, cap n, still pushable).
@@ -165,6 +166,12 @@ fn n_vec_zeros(n) {
 }
 
 # --- TimeStretcher ---
+#
+# What n_stretch, n_stretch_ola, n_stretch_short and n_stretch_with_mode answer:
+#   the stretched samples;
+#   an EMPTY vec for input they cannot stretch, and when an allocation is refused;
+#   0 when that empty vec cannot be made either, as on a heap that stays exhausted. Test for 0
+#   before vec_len: it reads the header.
 #derive(accessors)
 struct NTimeStretcher {
     input;
@@ -173,9 +180,13 @@ struct NTimeStretcher {
     overlap;
 }
 
+# -> a stretcher, or 0 when `input` is 0 or an error code, or the allocation is refused. A stretch of
+# a 0 is a stretch of unusable input: an empty vec, as above.
 #must_use
 fn n_stretcher_new(input, sample_rate) {
+    if (input <= 0) { return 0; }
     var s = alloc(sizeof(NTimeStretcher));
+    if (s == 0) { return 0; }
     NTimeStretcher_set_input(s, input);
     NTimeStretcher_set_sample_rate(s, sample_rate);
     NTimeStretcher_set_frame_size(s, 1024);
@@ -189,6 +200,7 @@ fn n_stretcher_new(input, sample_rate) {
 # out_pos marches negative, and the sole loop exit (out_pos + frame_size > out_len) is
 # never true. Same everything-is-i64 domain loss as the velocity-curve clamp in zone.cyr.
 fn n_stretcher_with_frame_size(s, size) {
+    if (s <= 0) { return s; }
     if (size <= 0) { return s; }
     NTimeStretcher_set_frame_size(s, size);
     return s;
@@ -207,10 +219,11 @@ fn n_stretch_fits(input_len, frame_size, ratio) {
 
 # stretch_short(ratio) -- linear-interpolation resample for input_len < frame_size.
 # The output is sized once (see n_vec_zeros): a target_len outside [0, VEC_CAP_MAX], or a
-# refused allocation, is an empty result. The callers' n_stretch_fits already bounds it; this
-# function is public, so it does not rely on that.
+# refused allocation, is an empty result, or 0 (see TimeStretcher above). The callers'
+# n_stretch_fits already bounds it; this function is public, so it does not rely on that.
 #must_use
 fn n_stretch_short(s, ratio) {
+    if (s <= 0) { return vec_new(); }
     var input = NTimeStretcher_input(s);
     var input_len = vec_len(input);
     var target_len = f64_to(n_round_half_away(f64_mul(f64_from(input_len), ratio)));
@@ -250,7 +263,9 @@ fn n_stretch_syn_hop(s) {
 }
 
 # n_stretch_prologue(s, ratio) -> N_STRETCH_RUN, or the finished result: an empty vec on invalid
-# input, stretch_short's output, or a copy of the input when syn_hop is not positive.
+# input (a 0 or error-code stretcher included), stretch_short's output, or a copy of the input when
+# syn_hop is not positive (an empty vec when that copy cannot be allocated). Each of them is 0
+# instead when not even an empty vec can be made.
 #
 # `syn_hop <= 0`, not the oracle's `== 0`. The oracle's overlap was private and always 0.5;
 # #derive(accessors) exports NTimeStretcher_set_overlap. Past 1.0 the hop goes negative, out_pos
@@ -259,6 +274,7 @@ fn n_stretch_syn_hop(s) {
 # hop to 0, so the copy path IS the oracle's answer for it.
 #must_use
 fn n_stretch_prologue(s, ratio) {
+    if (s <= 0) { return vec_new(); }
     var input = NTimeStretcher_input(s);
     var input_len = vec_len(input);
     var frame_size = NTimeStretcher_frame_size(s);
@@ -269,7 +285,8 @@ fn n_stretch_prologue(s, ratio) {
     if (n_stretch_fits(input_len, frame_size, ratio) == 0) { return vec_new(); }
     if (input_len < frame_size) { return n_stretch_short(s, ratio); }
     if (n_stretch_syn_hop(s) <= 0) {
-        var out = vec_new();
+        var out = n_vec_with_cap(input_len);
+        if (out == 0) { return vec_new(); }
         var c = 0;
         while (c < input_len) {
             vec_push(out, vec_get(input, c));
@@ -308,7 +325,8 @@ fn n_stretch_epilogue(output, window_sum, input_len, ratio) {
 # `pos >= input_len` changes nothing reachable without the setter: from there both loops already
 # stop, because no frame starting at or past input_len fits inside it.
 
-# stretch(ratio) -- WSOLA. ratio>1 = longer/slower; <1 = shorter/faster.
+# stretch(ratio) -- WSOLA. ratio>1 = longer/slower; <1 = shorter/faster. The samples, an empty vec,
+# or 0: see TimeStretcher above.
 #must_use
 fn n_stretch(s, ratio) {
     var pre = n_stretch_prologue(s, ratio);
@@ -402,7 +420,8 @@ fn n_stretch(s, ratio) {
     return n_stretch_epilogue(output, window_sum, input_len, ratio);
 }
 
-# stretch_ola(ratio) -- plain overlap-add (no correlation search; direct input position).
+# stretch_ola(ratio) -- plain overlap-add (no correlation search; direct input position). Answers as
+# n_stretch does.
 #must_use
 fn n_stretch_ola(s, ratio) {
     var pre = n_stretch_prologue(s, ratio);

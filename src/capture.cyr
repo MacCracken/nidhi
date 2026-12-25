@@ -1,5 +1,6 @@
 # capture.cyr -- sample recording, silence trim, normalization, loop detection
-# Requires: alloc, vec, math, sample (NSample_*), naad (naad_normalize, naad_rms)
+# Requires: alloc, vec, math, f64_util (n_vec_with_cap, n_is_finite), error, sample (NSample_*),
+#           naad (naad_peak, naad_rms)
 #
 # Ports rust-old/src/capture.rs. "Use naad fully": normalize_peak -> guarded peak scale (1e-10 floor)
 # (scale peak to 1.0 in place), normalize_rms -> naad_rms(buffer) + scale. trim_silence and
@@ -128,6 +129,9 @@ fn n_recorder_finish(r) {
     return s;
 }
 
+# finish, then trim, then normalize. -> the Sample, or 0 when finish refused (the recorder keeps
+# the take). By the time the trim runs the recorder has handed the take over, so a refused trim
+# returns the Sample untrimmed rather than lose it.
 #must_use
 fn n_recorder_finish_processed(r, silence_threshold) {
     var sample = n_recorder_finish(r);
@@ -138,6 +142,11 @@ fn n_recorder_finish_processed(r, silence_threshold) {
 }
 
 # --- trim_silence: remove leading + trailing silence (strict > threshold) ---
+#
+# -> 0, or NIDHI_ERR_PLAYBACK with the sample unchanged when the trimmed copy cannot be allocated.
+# The copy is sized once: it grew by vec_push, which ends the process when a grow is refused and
+# leaves every outgrown buffer behind. Fallible since 2.3.1, a patch release, so #must_use waits for
+# the next minor (roadmap): a dropped refusal costs nothing but the trim.
 fn n_trim_silence(sample, threshold) {
     if (sample <= 0) { return 0; }
     var thr = f64_max(threshold, 0);
@@ -189,7 +198,8 @@ fn n_trim_silence(sample, threshold) {
 
     var sample_start = start * ch;
     var sample_end = end * ch;
-    var nd = vec_new();
+    var nd = n_vec_with_cap(sample_end - sample_start);
+    if (nd == 0) { return NIDHI_ERR_PLAYBACK; }
     var k = sample_start;
     while (k < sample_end) {
         vec_push(nd, vec_get(data, k));
@@ -303,7 +313,8 @@ fn n_loop_top_insert(top_s, top_e, top_sc, start, end, score) {
 
 # --- detect_loop_points: zero-crossing + normalized cross-correlation ---
 # Returns a vec of pair pointers (each alloc(16): start at +0, end at +8), best score first,
-# at most 10. Empty if frames < min_loop_frames*2 or < 2 positive zero crossings.
+# at most 10. Empty if frames < min_loop_frames*2 or < 2 positive zero crossings, and empty when an
+# allocation is refused (0 when not even the empty vec can be made).
 #
 # The length guard is `min_loop_frames > frames / 2`, the oracle's `frames < min * 2` without
 # the multiply. That multiply overflowed for min >= 2^62 (2^63 wraps negative), the guard let
@@ -313,6 +324,7 @@ fn n_loop_top_insert(top_s, top_e, top_sc, start, end, score) {
 #must_use
 fn n_detect_loop_points(sample, min_loop_frames) {
     var out = vec_new();
+    if (out == 0) { return 0; }
     if (sample <= 0) { return out; }
     var frames = NSample_frames(sample);
     if (min_loop_frames > frames / 2) { return out; }
@@ -320,8 +332,9 @@ fn n_detect_loop_points(sample, min_loop_frames) {
     var ch = NSample_channels(sample);
     var eps = f64_div(F64_ONE, f64_from(10000000000));
 
-    # 1. downmix to mono (mean over channels)
-    var mono = vec_new();
+    # 1. downmix to mono (mean over channels). Sized once, as the crossings below are.
+    var mono = n_vec_with_cap(frames);
+    if (mono == 0) { return out; }
     var f = 0;
     while (f < frames) {
         var s = 0;
@@ -334,17 +347,26 @@ fn n_detect_loop_points(sample, min_loop_frames) {
         f = f + 1;
     }
 
-    # 2. positive-going zero crossings: mono[i-1] <= 0 && mono[i] > 0
-    var crossings = vec_new();
+    # 2. positive-going zero crossings: mono[i-1] <= 0 && mono[i] > 0. Counted, then collected.
+    var ncross = 0;
     var i = 1;
     var mlen = vec_len(mono);
+    while (i < mlen) {
+        if (f64_le(vec_get(mono, i - 1), 0) == 1) {
+            if (f64_gt(vec_get(mono, i), 0) == 1) { ncross = ncross + 1; }
+        }
+        i = i + 1;
+    }
+    if (ncross < 2) { return out; }
+    var crossings = n_vec_with_cap(ncross);
+    if (crossings == 0) { return out; }
+    i = 1;
     while (i < mlen) {
         if (f64_le(vec_get(mono, i - 1), 0) == 1) {
             if (f64_gt(vec_get(mono, i), 0) == 1) { vec_push(crossings, i); }
         }
         i = i + 1;
     }
-    if (vec_len(crossings) < 2) { return out; }
 
     # 3. score candidate pairs, keeping only the 10 best.
     #
@@ -365,12 +387,16 @@ fn n_detect_loop_points(sample, min_loop_frames) {
     # index >= 10 kept every LATER candidate out of the top 10. `frozen` reproduces that.
     var compare_len = 64;
     if (frames / 4 < compare_len) { compare_len = frames / 4; }
+    # n_loop_top_insert holds at most 11 entries (10 kept, one about to drop), so vec_new's 16 slots
+    # never grow.
     var top_s = vec_new();
     var top_e = vec_new();
     var top_sc = vec_new();
+    if (top_s == 0) { return out; }
+    if (top_e == 0) { return out; }
+    if (top_sc == 0) { return out; }
     var ncand = 0;
     var frozen = 0;
-    var ncross = vec_len(crossings);
     var ci = 0;
     while (ci < ncross) {
         var start = vec_get(crossings, ci);
@@ -414,6 +440,10 @@ fn n_detect_loop_points(sample, min_loop_frames) {
     var t = 0;
     while (t < vec_len(top_s)) {
         var pair = alloc(16);
+        if (pair == 0) {
+            vec_truncate(out, 0);
+            return out;
+        }
         store64(pair, vec_get(top_s, t));
         store64(pair + 8, vec_get(top_e, t));
         vec_push(out, pair);

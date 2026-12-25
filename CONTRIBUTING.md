@@ -49,21 +49,25 @@ assertion that would have caught you.
 
 ## Code Conventions
 
-Cyrius is everything-is-i64: no generics, no traits, no `bool`, no `f32`, no `Result`/`Option`.
+nidhi is written everything-is-i64. Cyrius has generics, traits, `bool`, `f32` and
+`Result`/`Option` today; nidhi's API uses none of them, so that every module and every consumer
+reads the same way.
 
 - **Samples and floats are f64 bit patterns** carried in i64 — `f64_add`/`f64_mul`/…,
   `f64_from(int)` to build one, `f64_to(bits)` to extract (it **truncates toward zero**). A raw
   `0` where an f64 is expected is `+0.0`; those are the same bit pattern, which is what made the
   integer-PCM silence bug invisible for two releases.
 - **Symbols are `n_`/`N`-prefixed** (`NSample`, `n_zone_new`). `dist/nidhi.cyr` is *concatenated*
-  with naad / goonj / shravan / sankoch / hisab into one flat namespace, and Cyrius warns on a
-  duplicate `fn` but is **silent on a duplicate `var`**. Error constants carry the full
-  `NIDHI_ERR_` prefix for the same reason.
+  with naad / goonj / shravan / sankoch / hisab into one flat namespace. Cyrius warns on a duplicate
+  `fn`, but on a duplicate `var` only when both values are constants and they differ. Error
+  constants carry the full `NIDHI_ERR_` prefix for the same reason.
 - **Errors are negative integers**; success is `0` or a positive pointer. Return
   `NIDHI_ERR_*` from `src/error.cyr`, never a bare negative literal.
 - **`#must_use` on every fallible function.** If a call site genuinely does not need the result,
-  wrap it in the test-local `ignore(...)` helper rather than leaving a warning.
-- **No inline comments inside a `struct { }` body** — it breaks the parser. Put them above.
+  wrap it in the test-local `ignore(...)` helper rather than leaving a warning. Adding it to a
+  function that is already public is an API change, because each caller that drops the result gets a
+  new warning. It goes in a minor release; the roadmap lists what still lacks it.
+- **Comments go above a `struct`, not inside its body.**
 - **Check every `alloc()`** — it returns `0` on failure, and the allocator's free is a no-op, so
   an unchecked result becomes a null store.
 - **Nothing allocates on the render path.** `tests/engine.tcyr` asserts an `alloc_used()` delta

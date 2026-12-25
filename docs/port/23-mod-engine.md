@@ -5,7 +5,7 @@ everything-is-`i64`, heap structs with untyped fields, `#derive(accessors)` gene
 `Type_field`/`Type_set_field`, floats are `f64` bit-patterns manipulated via
 `f64_add`/`f64_mul`/`f64_pow`/etc., errors are negative integer codes, no serde / generics /
 trait-objects / `Option` / `Vec` (use heap arrays + explicit length + a sentinel/`-1` for
-"none"). **All `f32` in the Rust source must become `f64` in Cyrius** (Cyrius has no `f32`);
+"none"). **All `f32` in the Rust source must become `f64` in Cyrius** (nidhi uses no `f32`);
 do the math in `f64` and only truncate where the Rust source does `as u32`/`as usize`/`as
 isize` (those are C-style truncation-toward-zero casts).
 

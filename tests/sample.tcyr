@@ -106,6 +106,45 @@ fn main() {
     assert(first >= 3500, "first slice >= 3500");
     assert(first <= 5000, "first slice <= 5000");
 
+    # --- 2.3.1: where a slice falls. A window's position is computed as k * hop now, not stored. ---
+    # Worked out by hand. The sample above has windows of 512 frames, one every 256. The burst fills
+    # frames 4000 to 4499, so the windows at 3584, 3840, 4096 and 4352 hold 96, 352, 404 and 148 frames
+    # of it. As shares of the loudest (404) the first three rise by 0.24, 0.63 and 0.13, all over the
+    # threshold of 0.1, and the fourth falls.
+    test_group("detect_onsets places each slice at its window's first frame (2.3.1)");
+    var tenth = f64_div(F64_ONE, f64_from(10));
+    assert_eq(vec_len(slices), 3, "three rising windows, three slices");
+    assert_eq(vec_get(slices, 0), 3584, "the first window that touches the burst");
+    assert_eq(vec_get(slices, 1), 3840, "one hop on");
+    assert_eq(vec_get(slices, 2), 4096, "two hops on");
+    # One frame more than a hop between slices leaves out the middle one.
+    assert_eq(n_sample_detect_onsets(bs, tenth, 257), 0, "detect with a minimum of 257");
+    assert_eq(vec_len(slices), 2, "3840 is 256 past 3584, too close");
+    assert_eq(vec_get(slices, 0), 3584, "the first stays");
+    assert_eq(vec_get(slices, 1), 4096, "and 4096 is 512 past it");
+    # The distance of the first slice counts from frame 0.
+    assert_eq(n_sample_detect_onsets(bs, tenth, 4000), 0, "detect with a minimum of 4000");
+    assert_eq(vec_len(slices), 1, "3584 and 3840 are too close to the start");
+    assert_eq(vec_get(slices, 0), 4096, "4096 is not");
+    # 30 frames: windows of 15, one every 7, at 0, 7 and 14. Frame 20 is in the last two.
+    var odd = vec_new();
+    push_n(odd, f64_from(0), 30);
+    vec_set(odd, 20, half);
+    var odds = n_sample_from_mono(odd, 44100);
+    assert_eq(n_sample_detect_onsets(odds, tenth, 1), 0, "detect in 30 frames");
+    assert_eq(vec_len(NSample_slices(odds)), 1, "one window rises");
+    assert_eq(vec_get(NSample_slices(odds), 0), 7, "at frame 7");
+    # 40 stereo frames: windows of 20, one every 10, at 0, 10 and 20. Frames 25 to 29 are in the last
+    # two. The position is a frame, not an index into the interleaved data.
+    var ste = vec_new();
+    push_n(ste, f64_from(0), 80);
+    var sti = 50;
+    while (sti < 60) { vec_set(ste, sti, half); sti = sti + 1; }
+    var stes = n_sample_from_stereo(ste, 44100);
+    assert_eq(n_sample_detect_onsets(stes, tenth, 1), 0, "detect in 40 stereo frames");
+    assert_eq(vec_len(NSample_slices(stes)), 1, "one window rises");
+    assert_eq(vec_get(NSample_slices(stes), 0), 10, "at frame 10");
+
     test_group("detect_onsets edge cases");
     var sil = vec_new();
     push_n(sil, f64_from(0), 4000);
@@ -263,4 +302,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

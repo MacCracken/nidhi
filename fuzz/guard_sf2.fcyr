@@ -87,7 +87,7 @@ fn guard_parse(src, len) {
     if (r < 0) {
         if (r != NIDHI_ERR_IMPORT) {
             println("guard_sf2: FAIL -- sf2_parse returned a code other than NIDHI_ERR_IMPORT");
-            syscall(60, 2);
+            syscall(SYS_EXIT, 2);
         }
     }
     return r;
@@ -479,4 +479,4 @@ fn main() {
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

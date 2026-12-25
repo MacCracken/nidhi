@@ -5,7 +5,8 @@ port of a Rust math crate) to derive the exact recipe nidhi's Rust→Cyrius port
 follow. hisab is the closest structural analog: flat library crate, many pure-data
 modules, heavy f64 math, integer error codes.
 
-> **Cyrius model recap** (holds throughout): everything is `i64`. Structs are heap
+> **Cyrius model recap** (as of the port, cyrius 6.3; brief 10 opens with what has changed since):
+> everything is `i64`. Structs are heap
 > blobs of untyped 8-byte slots. `#derive(accessors)` on `struct T { a; b; }` generates
 > `T_a(p)` / `T_set_a(p, v)` (getter reads `load64(p+0)`, setter writes `store64(p+0)`).
 > Floats are IEEE-754 **bit patterns** in an i64, manipulated via `f64_add/f64_sub/
@@ -189,11 +190,12 @@ Two idioms coexist and are both fine:
 - `#inline` is applied the same way (line above `fn`) for hot-path functions. (hisab's math is
   mostly `#must_use`; nidhi's per-sample render loop is where `#inline` matters — put it on the
   hot render/interpolation functions.)
-  ⚠ Corrected in 2.3.0: the compiler honours `#inline` only on a function with at most 2
-  parameters, a body under 32 tokens, and no control flow or `var`. Otherwise it warns and
-  ignores it. 2.2.2 removed 25 such ignored attributes from nidhi with byte-identical binaries,
-  and hand-inlined the cubic Hermite where it mattered. Read the build's `#inline ignored`
-  warnings rather than assume.
+  ⚠ Corrected in 2.3.1: since cyrius 6.7.23 the compiler honours `#inline` on a function with at
+  most 6 parameters and a body of at most 64 tokens, and `if` / `else`, early returns and locals
+  are allowed. Up to 6.7.22 the limits were 2 parameters, 32 tokens, and no control flow or
+  `var`. A longer function, or one with a loop, is called as usual, and the compiler warns. 2.2.2
+  removed 25 ignored attributes from nidhi with byte-identical binaries, and hand-inlined the
+  cubic Hermite where it mattered. Read the build's `#inline ignored` warnings rather than assume.
 - These are **line-above attributes**, one per line, stacking like Rust:
   ```
   #inline

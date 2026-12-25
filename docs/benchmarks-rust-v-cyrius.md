@@ -12,12 +12,12 @@
 > - **Platform**: x86_64 Linux
 >
 > Both sides run the SAME 7 operations (from `rust-old/benches/benchmarks.rs`). The parity signal
-> is the **relative shape** across benchmarks, not the absolute nanoseconds (Cyrius is f64-only
-> and does no autovectorization). Reproduce the Cyrius side with `cyrius bench tests/nidhi.bcyr`.
-> The Rust side is **not reproducible from the working tree** — `rust-old/` was retired in 2.0.4.
-> Its numbers survive in `bench-history-rust.csv` (tracked since 2.0.4); to re-measure, restore
-> the crate from git history and see `docs/port/oracle-build-identity.md` for the exact
-> dependency versions and rustc.
+> is the **relative shape** across benchmarks, not the absolute nanoseconds (nidhi computes in f64,
+> and Cyrius does no autovectorization). Reproduce the Cyrius side with
+> `cyrius bench tests/nidhi.bcyr`. The Rust side is **not reproducible from the working tree** —
+> `rust-old/` was retired in 2.0.4. Its numbers survive in `bench-history-rust.csv` (tracked since
+> 2.0.4); to re-measure, restore the crate from git history and see
+> `docs/port/oracle-build-identity.md` for the exact dependency versions and rustc.
 
 ## Head-to-Head
 
@@ -107,7 +107,8 @@ point in the 2.0.x line.
 
 The high-pass case exists to keep an upstream gap visible: naad ships an allocation-free SVF core
 for the SVF low-pass path only, so the other three filter modes still allocate 32 B per channel
-per sample. Filed in naad's own roadmap.
+per sample. Filed in naad's own roadmap. (Closed in nidhi 2.2.1: no filter mode allocates per sample
+any more.)
 
 ## Analysis
 
@@ -117,7 +118,7 @@ per sample. Filed in naad's own roadmap.
 |--------|------|-------|
 | f64 vs f32 | ~1.5–2× | all sample math |
 | No autovectorization (SIMD) | ~2–4× | mix, interpolation, filter |
-| Per-sample heap alloc | — | **Eliminated.** 2.0.2 hoisted the render scratch to per-engine slots and 2.0.7 routed low-pass through naad's alloc-free SVF core; `tests/engine.tcyr` asserts a zero-byte delta across a rendered block. Only high-pass / band-pass / notch still allocate — naad's allocation-free core exists for the SVF low-pass path only. Filed in naad's roadmap; naad's biquad is an allocation-free alternative in the meantime. |
+| Per-sample heap alloc | — | **Eliminated.** 2.0.2 hoisted the render scratch to per-engine slots and 2.0.7 routed low-pass through naad's alloc-free SVF core; `tests/engine.tcyr` asserts a zero-byte delta across a rendered block. High-pass, band-pass and notch allocated until 2.2.1, which took up naad's allocation-free core for them. |
 | Per-frame block render | ~1.5× | `fill_buffer_stereo` calls `next_sample_stereo` per frame instead of Rust's per-voice block-into-scratch (so it ≈ `fill_buffer_per_sample` and forgoes Rust's ~2.9×/1.2× block speedup). Still open — see the roadmap, where the obvious fix measured *worse* at ≥8 voices. |
 
 The **relative shape holds**: `next_sample_stereo` scales ~linearly with voice count on both

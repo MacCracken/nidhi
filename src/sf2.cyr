@@ -10,8 +10,9 @@
 
 # --- FourCC constants (bytes packed little-endian, byte0 in the low 8 bits) ---
 # RIFF/SoundFont chunk fourccs. N_-prefixed because these sit in exactly the namespace a codec
-# dependency grows into -- shravan already parses RIFF, and Cyrius is SILENT on a duplicate
-# `var`, so a future `CC_RIFF` there would resolve last-definition-wins with no diagnostic.
+# dependency grows into -- shravan already parses RIFF, and a future `CC_RIFF` there would resolve
+# last-definition-wins. Cyrius warns about that only when the two are constants that differ, and
+# says nothing when either is set at run time (docs/architecture/002-one-flat-namespace.md).
 var N_CC_RIFF = 0x46464952;
 var N_CC_SFBK = 0x6B626673;
 var N_CC_LIST = 0x5453494C;

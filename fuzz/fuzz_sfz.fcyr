@@ -54,7 +54,7 @@ fn fuzz_fail(msg, a, b) {
     println(msg);
     println_int(a);
     println_int(b);
-    syscall(60, 1);
+    syscall(SYS_EXIT, 1);
     return 0;
 }
 
@@ -164,4 +164,4 @@ fn main() {
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

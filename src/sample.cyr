@@ -1,5 +1,6 @@
 # sample.cyr -- Sample data, interpolation, onset detection, SampleBank
-# Requires: alloc, vec (vec_new/push/get/set/len/truncate), math (f64_*), f64_util
+# Requires: alloc, vec (vec_new/push/push_a/get/set/len/truncate), math (f64_*), error,
+#           f64_util (n_vec_with_cap, n_pos_in_range)
 #
 # Ports rust-old/src/sample.rs. Sample buffers are stdlib vecs of f64 bit patterns
 # (interleaved for stereo), matching how naad/shravan carry audio. SampleId is a bare
@@ -178,10 +179,11 @@ fn n_sample_read_cubic(s, position) {
     # EXACTLY as written: an off-by-one here is a silent out-of-bounds read, not a crash.
     #
     # The mono Hermite is written out in place, the same expression tree as n_cubic_hermite and
-    # therefore bit-identical (tests/sample.tcyr compares them bit for bit). A 5-argument call
-    # is never inlined by cyrius, and this is the interpolation_cubic hot path: measured
-    # 36.4 -> 35.3 ns per read, length test included (in-process best of 7, 3 runs). The stereo
-    # fold-down keeps the call; nothing renders through it (the engine uses
+    # therefore bit-identical (tests/sample.tcyr compares them bit for bit). cyrius did not inline a
+    # 5-argument call when this was written (it takes up to 6 since 6.7.23, but only a body of at
+    # most 64 tokens, and n_cubic_hermite is longer), and this is the interpolation_cubic hot path:
+    # measured 36.4 -> 35.3 ns per read, length test included (in-process best of 7, 3 runs). The
+    # stereo fold-down keeps the call; nothing renders through it (the engine uses
     # n_sample_read_stereo_interpolated).
     var ch = NSample_channels(s);
     var data = NSample_data(s);
@@ -322,7 +324,12 @@ fn n_sample_read_stereo_interpolated(s, position, out) {
 # Per-window MEAN energy (sum of squares / window), stereo mixed to mono via (L+R)*0.5.
 # Onset when normalized positive energy jump (diff/max_energy) strictly exceeds the
 # clamped [0.01,1.0] threshold AND >= min_slice_frames since the last slice.
+#
+# -> 0, or a negative code with the slices left EMPTY: NIDHI_ERR_INVALID_PARAMETER for a 0 or
+# error-code sample, NIDHI_ERR_PLAYBACK when an allocation is refused (vec_push would have exited
+# the host). Fallible since 2.3.1, a patch release, so #must_use waits for the next minor (roadmap).
 fn n_sample_detect_onsets(s, threshold, min_slice_frames) {
+    if (s <= 0) { return NIDHI_ERR_INVALID_PARAMETER; }
     var slices = NSample_slices(s);
     vec_truncate(slices, 0);
     var frames = NSample_frames(s);
@@ -338,8 +345,10 @@ fn n_sample_detect_onsets(s, threshold, min_slice_frames) {
     if (hop < 1) { hop = 1; }
     var thr = f64_min(f64_max(threshold, f64_div(F64_ONE, f64_from(100))), F64_ONE);
 
-    var e_frames = vec_new();
-    var e_vals = vec_new();
+    # One energy per window, sized once. Window k starts at frame k * hop, so its position is not
+    # stored.
+    var e_vals = n_vec_with_cap((frames - window) / hop + 1);
+    if (e_vals == 0) { return NIDHI_ERR_PLAYBACK; }
     var pos = 0;
     while (pos + window <= frames) {
         var energy = 0;
@@ -355,7 +364,6 @@ fn n_sample_detect_onsets(s, threshold, min_slice_frames) {
             energy = f64_add(energy, f64_mul(sm, sm));
             i = i + 1;
         }
-        vec_push(e_frames, pos);
         vec_push(e_vals, f64_div(energy, f64_from(window)));
         pos = pos + hop;
     }
@@ -376,13 +384,16 @@ fn n_sample_detect_onsets(s, threshold, min_slice_frames) {
     var last_slice = 0;
     var idx = 1;
     while (idx < n) {
-        var frame = vec_get(e_frames, idx);
+        var frame = idx * hop;
         var energy2 = vec_get(e_vals, idx);
         var prev_energy = vec_get(e_vals, idx - 1);
         var diff = f64_div(f64_sub(energy2, prev_energy), max_e);
         if (f64_gt(diff, thr) == 1) {
             if (frame - last_slice >= min_slice_frames) {
-                vec_push(slices, frame);
+                if (vec_push_a(default_alloc(), slices, frame) < 0) {
+                    vec_truncate(slices, 0);
+                    return NIDHI_ERR_PLAYBACK;
+                }
                 last_slice = frame;
             }
         }

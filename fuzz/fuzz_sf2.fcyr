@@ -7,10 +7,14 @@
 include "src/error.cyr"
 include "src/f64_util.cyr"
 include "src/loop_mode.cyr"
+include "src/envelope.cyr"
 include "src/zone.cyr"
 include "src/sample.cyr"
 include "src/instrument.cyr"
 include "src/sf2.cyr"
+
+# Explicitly discard the #must_use result: only a crash fails this harness.
+fn ignore(v) { return 0; }
 
 var FUZZ_RNG = 0;
 fn rng_seed(s) { FUZZ_RNG = s; return 0; }
@@ -88,7 +92,7 @@ fn fuzz_iter() {
         var len = rng_range(256);
         var buf = alloc(len + 8);
         var j = 0; while (j < len) { store8(buf + j, rng_byte()); j = j + 1; }
-        sf2_parse(buf, len);
+        ignore(sf2_parse(buf, len));
     } else {
         if (mode == 1) {
             var len = 16 + rng_range(240);
@@ -97,14 +101,14 @@ fn fuzz_iter() {
             store8(buf + 8, 115); store8(buf + 9, 102); store8(buf + 10, 98); store8(buf + 11, 107);
             var j = 4; while (j < 8) { store8(buf + j, rng_byte()); j = j + 1; }
             j = 12; while (j < len) { store8(buf + j, rng_byte()); j = j + 1; }
-            sf2_parse(buf, len);
+            ignore(sf2_parse(buf, len));
         } else {
             var b = build_valid_sf2(rng_range(40) + 1, rng_range(4));
             var data = bb_buf(b);
             var dlen = bb_len(b);
             var flips = rng_range(8);
             var k = 0; while (k < flips) { store8(data + rng_range(dlen), rng_byte()); k = k + 1; }
-            sf2_parse(data, dlen);
+            ignore(sf2_parse(data, dlen));
         }
     }
     return 0;
@@ -121,4 +125,4 @@ fn main() {
 }
 
 var r = main();
-syscall(60, r);
+syscall(SYS_EXIT, r);

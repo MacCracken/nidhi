@@ -60,4 +60,4 @@ how every 2.0.7 optimisation was proven bit-identical.
 4. Record any performance change in `bench-history.csv` — never claim a win without before/after.
 
 See [`../adr/template.md`](../adr/template.md) when a choice deserves an ADR — in particular any
-**deliberate divergence from the oracle**. There are five so far.
+**deliberate divergence from the oracle**. [`../adr/README.md`](../adr/README.md) lists them.

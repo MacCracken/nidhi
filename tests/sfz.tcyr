@@ -56,6 +56,28 @@ fn region_buf(hdr, nreg, distinct) {
     return b;
 }
 
+# Where the first NUL of a Str's bytes is, looking no further than one past its length: str_len(s)
+# when the Str doubles as a C string.
+fn first_nul(s) {
+    var i = 0;
+    while (i <= str_len(s)) {
+        if (load8(str_data(s) + i) == 0) { return i; }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+# A Str of `n` bytes: `head`, then zeros, with the last byte replaced by `last` unless that is 0.
+fn long_token(head, n, last) {
+    var b = alloc(n + 1);
+    var i = 0;
+    while (i < n) { store8(b + i, 48); i = i + 1; }
+    memcpy(b, head, strlen(head));
+    if (last != 0) { store8(b + n - 1, last); }
+    store8(b + n, 0);
+    return str_from(b);
+}
+
 # 1 when r is a usable pointer or one of the two codes an SFZ import may answer.
 fn sfz_result_ok(r) {
     if (r > 0) { return 1; }
@@ -253,10 +275,40 @@ fn main() {
     # validator computed the wrong slice and rejected every signed spelling. Unsigned worked
     # only by coincidence (end == len when the sign is absent).
     assert_eq(sfz_f64(str_from("-inf"), fo), 1, "-inf accepted (broken in 2.0.2)");
+    assert_eq(load64(fo), 0xFFF0000000000000, "and is minus infinity");
     assert_eq(sfz_f64(str_from("+inf"), fo), 1, "+inf accepted (broken in 2.0.2)");
+    assert_eq(load64(fo), 0x7FF0000000000000, "and is plus infinity");
     assert_eq(sfz_f64(str_from("-infinity"), fo), 1, "-infinity accepted");
+    assert_eq(load64(fo), 0xFFF0000000000000, "and is minus infinity too");
     assert_eq(sfz_f64(str_from("-nan"), fo), 1, "-nan accepted");
     assert_eq(sfz_f64(str_from("-infx"), fo), 0, "-infx still rejected");
+
+    # --- 2.3.1: a token is parsed where it stands, however long ---
+    # From 64 bytes up it was copied to the heap first, never reclaimed, and a refused copy
+    # dropped the opcode. The expected bits are worked out by hand: 0.1 is 0x3FB999999999999A,
+    # and 2^53 + 1 is a tie that rounds to even (2^53) unless a digit follows somewhere.
+    test_group("long float tokens (2.3.1)");
+    var lt = 60;
+    while (lt <= 68) {
+        assert_eq(sfz_f64(long_token("0.1", lt, 0), fo), 1, "0.1 and zeros accepted");
+        assert_eq(load64(fo), 0x3FB999999999999A, "and is 0.1 at every length from 60 to 68");
+        lt = lt + 1;
+    }
+    var tie = long_token("9007199254740993.", 100, 0);
+    var above = long_token("9007199254740993.", 100, 49);
+    var junk = long_token("0.1", 100, 120);
+    var lh = alloc_used();
+    assert_eq(sfz_f64(tie, fo), 1, "100-byte token accepted");
+    assert_eq(load64(fo), 0x4340000000000000, "2^53 + 1 rounds to even");
+    assert_eq(sfz_f64(above, fo), 1, "100-byte token accepted");
+    assert_eq(load64(fo), 0x4340000000000001, "a 1 in the last place rounds it up");
+    assert_eq(sfz_f64(junk, fo), 0, "a trailing x is still garbage");
+    assert_eq(alloc_used() - lh, 0, "none of it touches the heap");
+    var lmax = ALLOC_MAX;
+    ALLOC_MAX = 0;
+    var lrc = sfz_f64(above, fo);
+    ALLOC_MAX = lmax;
+    assert_eq(lrc, 1, "and none needed: it parses with every allocation refused");
 
     # Integer overflow used to WRAP: group=9223372036854775808 became i64::MIN and reached
     # vec_get as a negative index -> exit(1) from a 47-byte file.
@@ -432,9 +484,9 @@ fn main() {
     assert_eq(str_eq_cstr(vec_get(NSfzFile_includes(of), 0), "i.sfz"), 1, "include survives");
     var osf = vec_get(NSfzInstResult_sample_files(n_sfz_to_instrument(of, str_from("o"), sr)), 0);
     assert_eq(str_eq_cstr(osf, "d/a.wav"), 1, "joined filename correct");
-    assert_eq(strlen(str_data(osf)), str_len(osf), "joined filename is NUL-terminated (a cstr path)");
+    assert_eq(first_nul(osf), str_len(osf), "joined filename is NUL-terminated (a cstr path)");
     var nsf = vec_get(NSfzInstResult_sample_files(n_sfz_to_instrument(n_sfz_parse("<region> sample=a.wav key=60\n"), str_from("n"), sr)), 0);
-    assert_eq(strlen(str_data(nsf)), str_len(nsf), "plain filename is NUL-terminated (a cstr path)");
+    assert_eq(first_nul(nsf), str_len(nsf), "plain filename is NUL-terminated (a cstr path)");
 
     # rust-old/src/sfz.rs parse_note_or_number: `parse::<u8>()` then an i32 octave.
     test_group("note names: u8 numeric, i32 octave (2.2.2)");
@@ -673,4 +725,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

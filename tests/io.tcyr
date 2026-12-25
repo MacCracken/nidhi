@@ -51,8 +51,70 @@ fn write_file(path, buf, len) {
     return 0;
 }
 
+# n samples of a fixed noise in steps of 1/1000, for the loaders below.
+fn noise_vec(n) {
+    var v = vec_new();
+    var i = 0;
+    while (i < n) { vec_push(v, f64_div(f64_from(((i * 7919) % 1601) - 800), f64_from(1000))); i = i + 1; }
+    return v;
+}
+
 fn main() {
     alloc_init();
+
+    # --- 2.3.1: a loader's first use may be inside a scope the host then takes back ---
+    # shravan built codec tables on the heap at first use and kept the pointers. A host that loaded
+    # its first FLAC between alloc_push and alloc_pop, and then reset the arena, crashed on the next
+    # FLAC (shravan 2.12.4, this test). shravan 2.12.7 keeps what it holds in memory a scope does
+    # not reach. First in the suite on purpose: nothing has been decoded yet. n_init sets shravan's
+    # constants, no table; without it flac_encode writes every negative sample as 0.
+    test_group("loaders survive a first use inside an allocation scope (2.3.1)");
+    n_init();
+    var snoise = noise_vec(5000);
+    var sbuf = alloc(65536);
+    var sn = flac_encode(snoise, 44100, 1, 16, sbuf);
+    assert(sn > 0, "flac_encode");
+    write_file("/tmp/nidhi_io_scope.flac", sbuf, sn);
+    var keep = n_vec_with_cap(5000);
+    var arena = arena_allocator_growable(65536);
+    assert_eq(alloc_push(arena), 0, "scope opened");
+    var ssm = n_load_wav("/tmp/nidhi_io_scope.flac");
+    assert(ssm > 0, "FLAC loads inside the scope");
+    var ski = 0;
+    while (ski < 5000) { vec_push(keep, vec_get(NSample_data(ssm), ski)); ski = ski + 1; }
+    assert_eq(alloc_pop(), 0, "scope closed");
+    reset_via(arena);
+    # Fill what the scope gave back with a value no table holds.
+    alloc_push(arena);
+    var sfill = 0;
+    while (sfill < 20000) {
+        var sblock = alloc(64);
+        var sw = 0;
+        while (sw < 8) { store64(sblock + sw * 8, 0x7FF8000000000000); sw = sw + 1; }
+        sfill = sfill + 1;
+    }
+    alloc_pop();
+    var ssm2 = n_load_wav("/tmp/nidhi_io_scope.flac");
+    assert(ssm2 > 0, "the same FLAC loads after the scope is gone");
+    var sbad = 5000;
+    if (ssm2 > 0) {
+        sbad = 0;
+        ski = 0;
+        while (ski < 5000) {
+            if (vec_get(NSample_data(ssm2), ski) != vec_get(keep, ski)) { sbad = sbad + 1; }
+            ski = ski + 1;
+        }
+    }
+    assert_eq(sbad, 0, "with the same 5000 samples");
+    # Not only alike: both are the noise, rounded to 16 bits.
+    var swrong = 0;
+    ski = 0;
+    while (ski < 5000) {
+        var s16 = f64_div(f64_round(f64_mul(vec_get(snoise, ski), f64_from(32768))), f64_from(32768));
+        if (vec_get(keep, ski) != s16) { swrong = swrong + 1; }
+        ski = ski + 1;
+    }
+    assert_eq(swrong, 0, "and they are what was encoded");
 
     test_group("load_wav_from_memory mono");
     var mono = vec_new();
@@ -337,4 +399,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

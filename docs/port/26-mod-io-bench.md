@@ -17,7 +17,7 @@ call, so you do not re-derive them.
 
 - Everything is `i64`. Heap structs are `alloc(bytes)` + `store64(ptr+off, v)` /
   `load64(ptr+off)`. Floats are f64 bit-patterns: `f64_from(int)`, `f64_add`,
-  `f64_mul`, `f64_div`, `f64_sin`, etc. **f32 does not exist as a value type** —
+  `f64_mul`, `f64_div`, `f64_sin`, etc. **nidhi uses no `f32`** —
   32-bit float bytes are decoded/encoded via helpers (`f32_to_f64_vec`,
   `f64_to_f32_bits`).
 - Errors are **negative integers**. shravan uses `fn err(code){ return 0-code; }`

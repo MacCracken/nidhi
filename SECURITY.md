@@ -2,19 +2,20 @@
 
 ## Scope
 
-nidhi is a sample playback engine library. It performs no network access and contains no `unsafe` code. File I/O is limited to the optional `io` feature (WAV loading via shravan).
+nidhi is a sample playback engine library. It performs no network access and starts no process. File
+I/O is reading audio files, all of it in `src/io.cyr`. The SFZ and SF2 parsers take bytes the caller
+has read.
 
 ## Attack Surface
 
 | Area | Risk | Mitigation |
 |------|------|------------|
-| SFZ parser | Crafted input with deep nesting or extreme values | All numeric fields clamped on parse; unknown opcodes ignored |
-| SF2 parser | Malformed RIFF chunks, truncated data | Bounds-checked reads; all offsets validated before access |
-| WAV loading (`io`) | Crafted WAV with extreme sample counts | shravan handles format validation; allocation bounded by file size |
-| Serde deserialization | Crafted JSON with extreme values | Enum validation via serde derive; parameters clamped on use |
-| Sample rate validation | Division by zero, NaN propagation | Clamped to safe ranges in constructors |
-| Buffer lengths | Over-allocation from large voice counts | Voice count clamped to 1–128 by naad VoiceManager |
-| `alloc::format!` in errors | Allocation in error paths | Only in constructors and parsers, not in render hot path |
+| SFZ parser | Hostile text: huge tokens, counts, paths | A number is taken only if the whole token is one; group numbers and joined paths are bounded; unknown opcodes are ignored. Fuzzed, also with each input ending at an unmapped page |
+| SF2 parser | Malformed RIFF chunks, hostile record counts | Counts come from the validated chunk length, not from the file's word; a work budget bounds the walk. Fuzzed the same way |
+| Audio files (`n_load_wav`, the stream reader) | A huge or endless input, a damaged file | A regular file past `n_read_max()` (512 MiB by default) and an input of unknown size past 256 MiB are refused; the decoders are shravan's; non-finite samples are zeroed |
+| Memory | A refused allocation written through | nidhi's constructors, importers and list builders check every allocation of their own and report it. Two dependencies do not: most of naad's constructors stop the process, by its design, and shravan's decoders write through a refused allocation, so loading an audio file when the heap runs out can end in a segfault |
+| Render path | Unbounded growth in a process that lives long | `note_on` and rendering allocate nothing (`tests/engine.tcyr`) |
+| Parameters | NaN or infinity reaching a filter's state | A NaN lands on a clamp bound ([ADR 0002](docs/adr/0002-nan-clamps-to-the-bound.md)); voice count is clamped to 1–128 |
 
 ## Reporting Vulnerabilities
 
@@ -24,9 +25,10 @@ Report security issues to the repository maintainer via GitHub Security Advisori
 
 | Dependency | Purpose | Risk |
 |---|---|---|
-| `naad` (optional) | DSP primitives — filters, envelopes, effects | No I/O; pure audio processing |
-| `shravan` (optional) | Audio codecs (WAV, FLAC, etc.) | File I/O only when `io` feature enabled |
-| `serde` | Serialization | Widely audited, no unsafe in derive |
-| `thiserror` | Error derive | Proc macro only, no runtime code |
-| `hisab` | Math primitives | Pure computation, no I/O |
-| `tracing` (optional) | Structured logging | No I/O; subscriber is caller's responsibility |
+| `naad` | DSP: filters, envelopes, LFOs, effects | Pure computation, no I/O |
+| `shravan` | Audio codecs | Decodes the bytes nidhi has read |
+| `sankoch` | Compression, for shravan | Pure computation on those bytes |
+| `hisab`, `goonj` | Math and acoustics, for naad | Pure computation, no I/O |
+| `bayan` (JSON only) | For shravan | nidhi calls none of it |
+
+`cyrius.lock` pins each of them to a commit and every file in `lib/` to a hash.

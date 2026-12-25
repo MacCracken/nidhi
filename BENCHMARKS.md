@@ -20,7 +20,48 @@ Cyrius batches N iterations between one `clock_gettime` pair and reports the per
 average (`bench_batch_start` → tight loop → `bench_batch_stop(N)` → `bench_report`). Criterion
 reports a statistical estimate per call. Compare the **per-operation** figures.
 
-## Cyrius current (toolchain 6.7.18, x86_64 Linux, 2026-11-18, nidhi 2.3.0)
+## Cyrius current (toolchain 6.7.24, x86_64 Linux, 2026-12-25, nidhi 2.3.1)
+
+naad 2.3.6 · shravan 2.12.7 · hisab 3.6.0. Three trees, 24 rounds each in a rotating order, minimum
+per tree. The middle column is 2.3.0's `src/` on 2.3.1's toolchain and dependencies.
+
+⚠ **The machine was heavily loaded** (load average 32 on 16 threads), so read the columns against each
+other and not against the sections below: the same 2.3.0 binary took about twice what it takes there.
+The counters are steadier than the clock. For the whole program, in user mode:
+
+| Tree | Instructions | Cycles |
+|---|---|---|
+| 2.3.0 on 6.7.18 | 15.12 billion | 5.74 billion |
+| 2.3.0's `src/`, 6.7.24 and new dependencies | 9.05 billion | 3.51 billion |
+| 2.3.1 | 9.05 billion | 3.36 billion |
+
+| Benchmark | 2.3.0 | 2.3.0 src, 6.7.24 | 2.3.1 | toolchain and deps | net | 2.3.1 faster in |
+|---|---|---|---|---|---|---|
+| `voice_count_scaling/1` | 1.07 µs | 645 ns | 656 ns | -39.7 % | -38.6 % | 21 of 24 |
+| `voice_count_scaling/4` | 1.88 µs | 1.08 µs | 956 ns | -42.7 % | -49.1 % | 23 of 24 |
+| `voice_count_scaling/8` | 3.03 µs | 1.70 µs | 1.65 µs | -44.1 % | -45.6 % | 23 of 24 |
+| `voice_count_scaling/16` | 5.25 µs | 2.82 µs | 2.63 µs | -46.2 % | -49.9 % | 23 of 24 |
+| `voice_count_scaling/32` | 9.31 µs | 5.11 µs | 4.96 µs | -45.2 % | -46.8 % | 23 of 24 |
+| `voice_count_scaling/64` | 17.48 µs | 9.48 µs | 9.14 µs | -45.8 % | -47.7 % | 23 of 24 |
+| `fill_buffer_stereo/1` | 490.04 µs | 342.76 µs | 336.47 µs | -30.1 % | -31.3 % | 22 of 24 |
+| `fill_buffer_stereo/8` | 1.410 ms | 871.32 µs | 820.51 µs | -38.2 % | -41.8 % | 24 of 24 |
+| `fill_buffer_stereo/16` | 2.464 ms | 1.474 ms | 1.427 ms | -40.2 % | -42.1 % | 24 of 24 |
+| `fill_buffer_per_sample/1` | 494.69 µs | 342.26 µs | 336.14 µs | -30.8 % | -32.1 % | 23 of 24 |
+| `fill_buffer_per_sample/8` | 1.457 ms | 873.45 µs | 842.96 µs | -40.1 % | -42.1 % | 24 of 24 |
+| `fill_buffer_per_sample/16` | 2.588 ms | 1.471 ms | 1.366 ms | -43.2 % | -47.2 % | 24 of 24 |
+| `interpolation_cubic` | 73 ns | 37 ns | 37 ns | -49.3 % | -49.3 % | 24 of 24 |
+| `interpolation_stereo` | 113 ns | 55 ns | 53 ns | -51.3 % | -53.1 % | 24 of 24 |
+| `fill_buffer_stereo_filtered_8v` | 2.040 ms | 1.079 ms | 1.018 ms | -47.1 % | -50.1 % | 24 of 24 |
+| `fill_buffer_stereo_filtered_hp_8v` | 2.301 ms | 1.214 ms | 1.204 ms | -47.2 % | -47.7 % | 24 of 24 |
+| `wsola_1sec_2x` | 504.406 ms | 318.778 ms | 315.227 ms | -36.8 % | -37.5 % | 24 of 24 |
+
+**About 40 % fewer instructions and cycles, all of it from the toolchain.** 2.3.0 with its own
+dependencies retires 15.12 billion instructions on cyrius 6.7.18, 12.54 on 6.7.21 and 6.7.22, and 9.07
+on 6.7.23 and 6.7.24. nidhi's own changes make no difference that can be seen: the last two trees retire
+the same instructions to within 0.003 %, so the few percent between their columns is noise. The output
+is byte-identical to 2.3.0's on x86_64.
+
+## Cyrius 2.3.0 (toolchain 6.7.18, x86_64 Linux, 2026-11-18)
 
 Same dependencies as 2.2.2. Two trees, six rounds each in a rotating order, minimum per tree.
 2.3.0 changes no render code. Its changes are allocation checks in constructors, lazy SF2 record
@@ -285,9 +326,9 @@ file sets `FILTER_LOWPASS`, so this gap was invisible. Filed in naad's roadmap. 
   cache-locality restructuring), so the two paths measure nearly the same cost here. This is a
   known, deliberate simplification (see `docs/port/01-PLAN.md`).
 - Expect the Cyrius figures to be **slower than Rust in absolute ns** (the ecosystem reference
-  is ~40× on hot f64 loops, since Cyrius is f64-only and does no autovectorization, and the
-  SVF/reverb allocate an output struct per sample). The **relative shape** across benchmarks is
-  the parity signal, not the absolute nanoseconds.
+  is ~40× on hot f64 loops, since nidhi computes in f64 and Cyrius does no autovectorization, and
+  the SVF and reverb allocated an output struct per sample at the baseline above). The **relative
+  shape** across benchmarks is the parity signal, not the absolute nanoseconds.
 - `wsola_1sec_2x` is dominated by the O(frames × tolerance × frame_size) cross-correlation
   search — the most Cyrius-vs-Rust-divergent case.
 

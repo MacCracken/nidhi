@@ -1,5 +1,6 @@
-# alloc_refused.tcyr -- a refused allocation in a nidhi constructor is reported, not written
-# through (2.3.0).
+# alloc_refused.tcyr -- a refused allocation in nidhi is reported, not written through. The
+# constructors since 2.3.0; 2.3.1 adds the five it had missed (effect slot, effect chain, voice
+# filter, stretcher, region clone) and the functions that build a list or a copy.
 #
 # This suite replaces the stdlib `alloc`. cycc keeps the last definition of a function, so the
 # `alloc` below serves every allocation in the unit: vec_new and vec_push reach it through the
@@ -7,6 +8,8 @@
 # and while armed it counts requests and refuses one of them:
 #   FI_ONE   the Nth request only
 #   FI_FROM  the Nth request and every later one (a heap that stays exhausted)
+#   FI_SIZE  the Nth request of FI_BYTES bytes, to reach one allocation past naad's constructors,
+#            which stop the process on their own refusals (naad ADR-0006)
 # The technique is naad's (tests/alloc_refused.tcyr there, ADR-0010).
 #
 # Every count is measured here, not written down, so a toolchain whose vec_new allocates
@@ -24,14 +27,20 @@ include "src/zone.cyr"
 include "src/sample.cyr"
 include "src/instrument.cyr"
 include "src/capture.cyr"
+include "src/stretch.cyr"
+include "src/effect_chain.cyr"
+include "src/sfz.cyr"
+include "src/engine.cyr"
 
 var FI_OFF = 0;
 var FI_ONE = 1;
 var FI_FROM = 2;
+var FI_SIZE = 3;
 
 var FI_MODE = 0;
 var FI_COUNT = 0;
 var FI_N = 0;
+var FI_BYTES = 0;
 var FI_BASE = 0;
 var FI_PTR = 0;
 var FI_END = 0;
@@ -43,7 +52,12 @@ fn alloc(size): i64 {
     if (size <= 0) { return 0; }
     if (size > ALLOC_MAX) { return 0; }
     if (FI_MODE != FI_OFF) {
-        FI_COUNT = FI_COUNT + 1;
+        if (FI_MODE == FI_SIZE) {
+            if (size == FI_BYTES) {
+                FI_COUNT = FI_COUNT + 1;
+                if (FI_COUNT == FI_N) { return 0; }
+            }
+        } else { FI_COUNT = FI_COUNT + 1; }
         if (FI_MODE == FI_ONE) {
             if (FI_COUNT == FI_N) { return 0; }
         }
@@ -52,9 +66,15 @@ fn alloc(size): i64 {
         }
     }
     if (FI_BASE == 0) {
+        #ifdef CYRIUS_TARGET_AGNOS
+        FI_BASE = sys_mmap(FI_ARENA);
+        #endif
+        #ifndef CYRIUS_TARGET_AGNOS
         # PROT_READ|WRITE, MAP_PRIVATE|ANONYMOUS|NORESERVE
         FI_BASE = syscall(9, 0, FI_ARENA, 3, 0x4022, 0 - 1, 0);
-        if (FI_BASE < 0) { FI_BASE = 0; return 0; }
+        #endif
+        if (FI_BASE < 0) { FI_BASE = 0; }
+        if (FI_BASE == 0) { return 0; }
         FI_PTR = FI_BASE;
         FI_END = FI_BASE + FI_ARENA;
     }
@@ -86,10 +106,16 @@ var MK_RECORDER = 6;
 var MK_ADSR = 7;
 var MK_ADSR_DEFAULT = 8;
 var MK_ADSR_SECONDS = 9;
-var MK_LAST = 9;
+var MK_SLOT = 10;
+var MK_CHAIN = 11;
+var MK_STRETCHER = 12;
+var MK_CLONE = 13;
+var MK_BYPASS = 14;
+var MK_LAST = 14;
 
 var DATA = 0;
 var NAME = 0;
+var REGION = 0;
 
 fn make(which) {
     if (which == MK_MONO) { return n_sample_from_mono(DATA, 44100); }
@@ -100,13 +126,20 @@ fn make(which) {
     if (which == MK_RECORDER) { return n_recorder_new(44100, 2); }
     if (which == MK_ADSR) { return n_adsr_config_new(10, 20, F64_HALF, 30); }
     if (which == MK_ADSR_DEFAULT) { return n_adsr_config_default(); }
+    if (which == MK_SLOT) { return n_effect_slot_new(); }
+    if (which == MK_CHAIN) { return n_effect_chain_new(f64_from(44100)); }
+    if (which == MK_STRETCHER) { return n_stretcher_new(DATA, f64_from(44100)); }
+    if (which == MK_CLONE) { return n_sfz_clone_region(REGION); }
+    if (which == MK_BYPASS) { return nvf_new(0, F64_ONE, FILTER_LOWPASS, 0, 100, f64_from(44100)); }
     return n_adsr_config_from_seconds(F64_HALF, F64_HALF, F64_HALF, F64_HALF, f64_from(44100));
 }
 
 # The fewest allocations each constructor makes, below which its loop is vacuous: a struct, plus
-# one vec_new (a header) for samples, banks and recorders, three for an instrument.
+# one vec_new (a header) for samples, banks and recorders, three for an instrument. An effect chain
+# is two structs and a vec_new.
 fn make_floor(which) {
     if (which == MK_ZONE) { return 1; }
+    if (which == MK_CHAIN) { return 3; }
     if (which >= MK_ADSR) { return 1; }
     if (which == MK_INSTRUMENT) { return 4; }
     return 2;
@@ -121,7 +154,53 @@ fn make_name(which) {
     if (which == MK_RECORDER) { return "n_recorder_new"; }
     if (which == MK_ADSR) { return "n_adsr_config_new"; }
     if (which == MK_ADSR_DEFAULT) { return "n_adsr_config_default"; }
+    if (which == MK_SLOT) { return "n_effect_slot_new"; }
+    if (which == MK_CHAIN) { return "n_effect_chain_new"; }
+    if (which == MK_STRETCHER) { return "n_stretcher_new"; }
+    if (which == MK_CLONE) { return "n_sfz_clone_region"; }
+    if (which == MK_BYPASS) { return "nvf_new (bypass)"; }
     return "n_adsr_config_from_seconds";
+}
+
+# The four ways a stretch can go, each with the fewest allocations it makes: a vec is a header and 16
+# slots, and more than 16 elements take a buffer of their own (n_vec_zeros).
+var SP_SHORT = 1;     # under one frame: the output
+var SP_COPY = 2;      # no synthesis hop: a copy of the input, sized once
+var SP_WSOLA = 3;     # window, output, window sum
+var SP_OLA = 4;
+var SP_LAST = 4;
+
+fn stretch_path(which, st) {
+    if (which == SP_OLA) { return n_stretch_with_mode(st, F64_TWO, SM_OLA); }
+    return n_stretch(st, F64_TWO);
+}
+
+fn stretch_floor(which) {
+    if (which == SP_SHORT) { return 3; }
+    if (which == SP_COPY) { return 2; }
+    return 9;
+}
+
+# n frames of a sine, `period` frames long.
+fn wave(n, period) {
+    var v = vec_new();
+    var i = 0;
+    while (i < n) {
+        vec_push(v, f64_sin(f64_div(f64_mul(F64_TAU, f64_from(i)), f64_from(period))));
+        i = i + 1;
+    }
+    return v;
+}
+
+# `bursts` stretches of 1024 frames, each 256 frames of 0.5 and then silence.
+fn burst_data(bursts) {
+    var v = vec_new();
+    var i = 0;
+    while (i < bursts * 1024) {
+        if (i % 1024 < 256) { vec_push(v, F64_HALF); } else { vec_push(v, 0); }
+        i = i + 1;
+    }
+    return v;
 }
 
 fn main() {
@@ -130,6 +209,8 @@ fn main() {
     var di = 0;
     while (di < 64) { vec_push(DATA, F64_HALF); di = di + 1; }
     NAME = str_from("refused");
+    REGION = n_sfz_region_new();
+    NSfzRegion_set_hikey(REGION, 99);
 
     test_group("every refusal inside a constructor returns 0");
     var which = 1;
@@ -254,10 +335,284 @@ fn main() {
     assert(rrefused >= 2, "finish was refused at least twice (fresh buffer, Sample)");
     assert_eq(n_recorder_frames(rec), 0, "the successful finish handed the take over");
 
+    # --- 2.3.1: what 2.3.0's sweep of the constructors left out ---
+
+    test_group("effect chain: a refused slot is not added (2.3.1)");
+    var fxc = n_effect_chain_new(f64_from(44100));
+    fi_arm(FI_ONE, 1);
+    var fxr = n_effect_chain_add(fxc, FX_NONE);
+    ignore_i(fi_disarm());
+    assert_eq(fxr, 0, "add with its slot refused answers 0");
+    assert_eq(n_effect_chain_len(fxc), 0, "and the chain is unchanged");
+    assert_eq(n_effect_chain_add(fxc, FX_NONE), 1, "unrefused, it adds");
+    assert_eq(n_effect_chain_len(fxc), 1, "one slot");
+    assert_eq(n_effect_chain_add(0, FX_NONE), 0, "add to no chain");
+    assert_eq(n_effect_chain_add(NIDHI_ERR_PLAYBACK, FX_NONE), 0, "add to an error code");
+
+    test_group("stretcher: 0 passes through, and stretches to nothing (2.3.1)");
+    assert_eq(n_stretcher_new(0, f64_from(44100)), 0, "no input is no stretcher");
+    assert_eq(n_stretcher_new(NIDHI_ERR_PLAYBACK, f64_from(44100)), 0, "nor is an error code");
+    assert_eq(n_stretcher_with_frame_size(0, 512), 0, "the builder passes 0 through");
+    assert_eq(vec_len(n_stretch(0, F64_TWO)), 0, "n_stretch(0) is empty");
+    assert_eq(vec_len(n_stretch_ola(0, F64_TWO)), 0, "n_stretch_ola(0) is empty");
+    assert_eq(vec_len(n_stretch_short(0, F64_TWO)), 0, "n_stretch_short(0) is empty");
+    assert_eq(n_stretcher_with_frame_size(NIDHI_ERR_IMPORT, 512), NIDHI_ERR_IMPORT, "an error code passes through too");
+    assert_eq(vec_len(n_stretch(NIDHI_ERR_IMPORT, F64_TWO)), 0, "and stretches to nothing");
+    assert_eq(vec_len(n_stretch_short(NIDHI_ERR_IMPORT, F64_TWO)), 0, "in n_stretch_short as well");
+    # DATA is 64 frames, under the default frame of 1024, so n_stretch takes the short path.
+    var sst = n_stretcher_new(DATA, f64_from(44100));
+    var sn = 1;
+    while (sn <= 2) {
+        fi_arm(FI_ONE, sn);
+        var srs = n_stretch(sst, F64_TWO);
+        ignore_i(fi_disarm());
+        assert_eq(vec_len(srs), 0, "a short stretch refused is empty");
+        sn = sn + 1;
+    }
+    assert_eq(vec_len(n_stretch(sst, F64_TWO)), 128, "unrefused, 64 frames become 128");
+    # An overlap of 1 leaves no synthesis hop, and the answer is a copy of the input. It is one
+    # block of exactly the input's length, so a refusal is an empty result, not an exit.
+    var cst = n_stretcher_with_frame_size(n_stretcher_new(DATA, f64_from(44100)), 32);
+    NTimeStretcher_set_overlap(cst, F64_ONE);
+    var cn = 1;
+    while (cn <= 2) {
+        fi_arm(FI_ONE, cn);
+        var crs = n_stretch(cst, F64_TWO);
+        ignore_i(fi_disarm());
+        assert_eq(vec_len(crs), 0, "a refused copy is an empty result");
+        cn = cn + 1;
+    }
+    fi_arm(FI_ONE, 1000);
+    var cok = n_stretch(cst, F64_TWO);
+    assert_eq(fi_disarm(), 2, "the copy is one header and one buffer");
+    assert_eq(vec_len(cok), 64, "every input frame");
+    assert_eq(vec_get(cok, 63), F64_HALF, "copied");
+
+    # Every path, every allocation. One refusal leaves room for the empty vec. When the heap stays
+    # exhausted there is none, and the answer is 0: a caller must test for it before vec_len.
+    test_group("every stretch path: a refusal is an empty vec, an exhausted heap is 0 (2.3.1)");
+    var sp = 1;
+    while (sp <= SP_LAST) {
+        var spt = n_stretcher_new(DATA, f64_from(44100));
+        if (sp != SP_SHORT) { spt = n_stretcher_with_frame_size(spt, 32); }
+        if (sp == SP_COPY) { NTimeStretcher_set_overlap(spt, F64_ONE); }
+        var pn = 1;
+        var onebad = 0;
+        var frombad = 0;
+        var pgoing = 1;
+        while (pgoing == 1) {
+            fi_arm(FI_ONE, pn);
+            var pone = stretch_path(sp, spt);
+            if (fi_disarm() < pn) {
+                var want = 128;
+                if (sp == SP_COPY) { want = 64; }
+                assert_eq(vec_len(pone), want, "unrefused, the whole stretch");
+                pgoing = 0;
+            } else {
+                if (pone == 0) { onebad = onebad + 1; } else { if (vec_len(pone) != 0) { onebad = onebad + 1; } }
+                fi_arm(FI_FROM, pn);
+                var pfrom = stretch_path(sp, spt);
+                ignore_i(fi_disarm());
+                if (pfrom != 0) { frombad = frombad + 1; }
+                pn = pn + 1;
+            }
+        }
+        assert_eq(onebad, 0, "one refusal: an empty vec");
+        assert_eq(frombad, 0, "that one and every later one refused: 0");
+        assert(pn - 1 >= stretch_floor(sp), "the loop refused at least the floor");
+        sp = sp + 1;
+    }
+
+    test_group("region clone (2.3.1)");
+    assert_eq(NSfzRegion_hikey(n_sfz_clone_region(REGION)), 99, "a clone carries the fields");
+    assert_eq(n_sfz_clone_region(0), 0, "a clone of nothing is nothing");
+    assert_eq(n_sfz_clone_region(NIDHI_ERR_IMPORT), 0, "nor is a clone of an error code");
+
+    # The two SVFs of a voice are separate allocations. With the right one refused, 2.3.0 filtered
+    # the left channel and passed the right one through.
+    test_group("a voice filter has both channels or neither (2.3.1)");
+    var fk = 1;
+    while (fk <= 2) {
+        var vf = nvf_bypass();
+        fi_arm(FI_ONE, fk);
+        var fact = nvf_reinit(vf, f64_from(500), F64_ONE, FILTER_LOWPASS, 0, 100, f64_from(44100));
+        ignore_i(fi_disarm());
+        assert_eq(fact, 0, "one SVF refused: the filter is off");
+        var fout[16];
+        nvf_process_stereo(vf, F64_ONE, F64_ONE, &fout);
+        assert_eq(load64(&fout), F64_ONE, "left passes through");
+        assert_eq(load64(&fout + 8), F64_ONE, "right passes through");
+        assert_eq(nvf_reinit(vf, f64_from(500), F64_ONE, FILTER_LOWPASS, 0, 100, f64_from(44100)), 1, "the next note builds what is missing");
+        nvf_process_stereo(vf, F64_ONE, F64_ONE, &fout);
+        assert(load64(&fout) != F64_ONE, "and filters");
+        assert_eq(load64(&fout), load64(&fout + 8), "both channels alike");
+        fi_arm(FI_ONE, fk);
+        var nvf = nvf_new(f64_from(500), F64_ONE, FILTER_LOWPASS, 0, 100, f64_from(44100));
+        ignore_i(fi_disarm());
+        assert_eq(NVoiceFilter_active(nvf), 0, "nvf_new: one SVF refused, the filter is off");
+        fk = fk + 1;
+    }
+    fi_arm(FI_ONE, 3);
+    var nvf3 = nvf_new(f64_from(500), F64_ONE, FILTER_LOWPASS, 0, 100, f64_from(44100));
+    ignore_i(fi_disarm());
+    assert_eq(nvf3, 0, "nvf_new: the struct itself refused is 0");
+
+    # naad reports a refused allocation in its LFO constructor (its ADR-0010). Read as "no LFO",
+    # it built a voice whose vibrato and filter LFO were silently missing for good.
+    test_group("a voice whose LFO cannot be allocated is refused (2.3.1)");
+    fi_arm(FI_ONE, 1);
+    assert_eq(n_voice_lfo_new(f64_from(44100)), NIDHI_ERR_PLAYBACK, "the LFO's generator refused");
+    fi_arm(FI_ONE, 2);
+    assert_eq(n_voice_lfo_new(f64_from(44100)), NIDHI_ERR_PLAYBACK, "the LFO refused");
+    ignore_i(fi_disarm());
+    assert_eq(n_voice_lfo_new(0), 0, "a rate naad refuses is still no LFO, not an error");
+    # The 8-byte requests in n_voice_new are the two LFOs' generators.
+    FI_BYTES = 8;
+    fi_arm(FI_SIZE, 1);
+    assert_eq(n_voice_new(f64_from(44100)), 0, "pitch LFO refused: no voice");
+    fi_arm(FI_SIZE, 2);
+    assert_eq(n_voice_new(f64_from(44100)), 0, "filter LFO refused: no voice");
+    fi_arm(FI_SIZE, 3);
+    var wholev = n_voice_new(f64_from(44100));
+    assert_eq(fi_disarm(), 2, "two LFOs per voice");
+    assert(wholev > 0, "unrefused, the voice is built");
+    assert(NSamplerVoice_filter_lfo(wholev) > 0, "with its LFOs");
+    # The voice and its first envelope config come before the first naad constructor.
+    var vn = 1;
+    while (vn <= 2) {
+        fi_arm(FI_ONE, vn);
+        var vbad = n_voice_new(f64_from(44100));
+        ignore_i(fi_disarm());
+        assert_eq(vbad, 0, "n_voice_new refused before its first envelope");
+        vn = vn + 1;
+    }
+    # The engine, the voice list's header and its buffer come before the first naad constructor.
+    var en = 1;
+    while (en <= 3) {
+        fi_arm(FI_ONE, en);
+        var eng = n_engine_new(64, f64_from(44100));
+        ignore_i(fi_disarm());
+        assert_eq(eng, 0, "n_engine_new refused before its first voice");
+        en = en + 1;
+    }
+    # Not a power of two, which doubling would have reached as well.
+    assert_eq(vec_cap(NSamplerEngine_voices(n_engine_new(100, f64_from(44100)))), 100, "the voice list is sized once");
+
+    test_group("a refused trim leaves the sample alone (2.3.1)");
+    var tdat = vec_new();
+    var ti = 0;
+    while (ti < 100) { vec_push(tdat, 0); ti = ti + 1; }
+    vec_set(tdat, 40, F64_HALF);
+    vec_set(tdat, 69, F64_ONE);
+    var tsm = n_sample_from_mono(tdat, 44100);
+    var tn = 1;
+    while (tn <= 2) {
+        fi_arm(FI_ONE, tn);
+        var trc = n_trim_silence(tsm, 0);
+        ignore_i(fi_disarm());
+        assert_eq(trc, NIDHI_ERR_PLAYBACK, "a refused trim answers NIDHI_ERR_PLAYBACK");
+        assert_eq(NSample_frames(tsm), 100, "with every frame still there");
+        assert_eq(NSample_data(tsm), tdat, "in the same buffer");
+        tn = tn + 1;
+    }
+    fi_arm(FI_ONE, 1000);
+    assert_eq(n_trim_silence(tsm, 0), 0, "unrefused, it trims");
+    assert_eq(fi_disarm(), 2, "into one header and one buffer");
+    assert_eq(NSample_frames(tsm), 30, "frames 40 to 69");
+    assert_eq(vec_get(NSample_data(tsm), 0), F64_HALF, "first kept frame");
+    assert_eq(vec_get(NSample_data(tsm), 29), F64_ONE, "last kept frame");
+    # The recorder has handed its take over before the trim runs, so losing the Sample would lose the
+    # take. Finishing makes five allocations (the fresh buffer's two, the Sample and its slices' two),
+    # so the sixth is the trim's.
+    var trec = n_recorder_new(44100, 1);
+    assert_eq(n_recorder_write(trec, tdat), 0, "record it");
+    fi_arm(FI_ONE, 6);
+    var tfin = n_recorder_finish_processed(trec, 0);
+    ignore_i(fi_disarm());
+    assert(tfin > 0, "finish_processed with its trim refused still returns the take");
+    assert_eq(NSample_frames(tfin), 100, "untrimmed");
+
+    test_group("loop detection answers an empty list on a refusal (2.3.1)");
+    var lsm = n_sample_from_mono(wave(1000, 50), 44100);
+    var ln = 1;
+    var lbad = 0;
+    var lgoing = 1;
+    while (lgoing == 1) {
+        fi_arm(FI_ONE, ln);
+        var lps = n_detect_loop_points(lsm, 100);
+        if (fi_disarm() < ln) {
+            assert_eq(vec_len(lps), 10, "unrefused, ten pairs");
+            var lspan = load64(vec_get(lps, 0) + 8) - load64(vec_get(lps, 0));
+            assert(lspan >= 100, "the best pair is at least the minimum apart");
+            assert_eq(lspan % 50, 0, "and a whole number of periods");
+            lgoing = 0;
+        } else {
+            # The result list's own two allocations are the only ones that can leave nothing.
+            if (ln <= 2) { if (lps != 0) { lbad = lbad + 1; } }
+            else {
+                if (lps <= 0) { lbad = lbad + 1; }
+                else { if (vec_len(lps) != 0) { lbad = lbad + 1; } }
+            }
+            ln = ln + 1;
+        }
+    }
+    assert_eq(lbad, 0, "no refusal gives part of a list");
+    assert(ln > 20, "the list, the downmix, the crossings, three top-ten lists and ten pairs");
+
+    test_group("onset detection reports a refusal and leaves no slices (2.3.1)");
+    var osm = n_sample_from_mono(burst_data(40), 44100);
+    var on = 1;
+    var obad = 0;
+    var ogoing = 1;
+    while (ogoing == 1) {
+        fi_arm(FI_ONE, on);
+        var orc = n_sample_detect_onsets(osm, f64_div(F64_ONE, f64_from(10)), 256);
+        if (fi_disarm() < on) {
+            assert_eq(orc, 0, "unrefused, 0");
+            assert_eq(vec_len(NSample_slices(osm)), 39, "every burst after the first is an onset");
+            # Burst b starts at 1024 * b, and the window one hop (256) before it is the first to hold it.
+            assert_eq(vec_get(NSample_slices(osm), 0), 768, "the first slice");
+            assert_eq(vec_get(NSample_slices(osm), 38), 39680, "the last slice");
+            ogoing = 0;
+        } else {
+            if (orc != NIDHI_ERR_PLAYBACK) { obad = obad + 1; }
+            if (vec_len(NSample_slices(osm)) != 0) { obad = obad + 1; }
+            on = on + 1;
+        }
+    }
+    assert_eq(obad, 0, "every refusal is NIDHI_ERR_PLAYBACK with no slices");
+    assert(on > 3, "the energies' header and buffer, and a grow of the slices");
+    assert_eq(n_sample_detect_onsets(0, F64_HALF, 1), NIDHI_ERR_INVALID_PARAMETER, "no sample");
+    assert_eq(n_sample_detect_onsets(NIDHI_ERR_IMPORT, F64_HALF, 1), NIDHI_ERR_INVALID_PARAMETER, "an error code is no sample");
+
+    test_group("find_zones answers every match or 0 (2.3.1)");
+    var finst = n_instrument_new(NAME);
+    var fz = 0;
+    while (fz < 20) {
+        assert_eq(n_instrument_add_zone(finst, n_zone_new(fz)), 0, "add a zone");
+        fz = fz + 1;
+    }
+    var fn1 = 1;
+    var fbad = 0;
+    var fgoing = 1;
+    while (fgoing == 1) {
+        fi_arm(FI_ONE, fn1);
+        var fzs = n_instrument_find_zones(finst, 60, 100);
+        if (fi_disarm() < fn1) {
+            assert_eq(vec_len(fzs), 20, "unrefused, all twenty");
+            fgoing = 0;
+        } else {
+            if (fzs != 0) { fbad = fbad + 1; }
+            fn1 = fn1 + 1;
+        }
+    }
+    assert_eq(fbad, 0, "every refusal is 0");
+    assert(fn1 > 3, "the list and its grow past sixteen");
+
     return assert_summary();
 }
 
 fn ignore_i(v) { return 0; }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

@@ -1,7 +1,8 @@
 # engine.cyr -- SamplerEngine: voice management + per-sample render loop
-# Requires: alloc, vec, math (f64_*, f64_pow, f64_floor), sample, zone, instrument, envelope,
-#           loop_mode, naad (filter_svf_*, SvfOutput_*, modulation_lfo_*, smoothing_*,
-#           voice_manager_*, POLY_MODE_*, STEAL_MODE_*, MODULATION_LFO_SINE, naad_is_err)
+# Requires: alloc, vec, math (f64_*, f64_pow, f64_floor), error, f64_util (n_vec_with_cap,
+#           n_is_finite), sample, zone, instrument, envelope, loop_mode, naad (filter_svf_*,
+#           SvfOutput_*, modulation_lfo_*, smoothing_*, voice_manager_*, POLY_MODE_*,
+#           STEAL_MODE_*, MODULATION_LFO_SINE, NAAD_ERR_ALLOCATION, naad_is_err)
 #
 # Ports rust-old/src/engine.rs (std path). "Use naad fully": the SVF filter, LFOs, cutoff
 # smoother, and VoiceManager are naad's own. The engine never ticks the VoiceManager, so naad
@@ -74,8 +75,11 @@ fn nvf_reinit(vf, cutoff, resonance, mode, vel_track, velocity, sample_rate) {
         if (fr != 0) { filter_svf_reset(fr); }
     }
 
+    # Both channels or neither. The two are given the same parameters, so naad refuses them alike,
+    # except for a refused allocation: that can hit the right one alone, and the voice would then
+    # play a filtered left against an unfiltered right.
     var active = 0;
-    if (fl != 0) { active = 1; }
+    if (fl != 0) { if (fr != 0) { active = 1; } }
     NVoiceFilter_set_active(vf, active);
     NVoiceFilter_set_last_cutoff(vf, ec);
     NVoiceFilter_set_mode(vf, mode);
@@ -95,8 +99,9 @@ fn nvf_new(cutoff, resonance, mode, vel_track, velocity, sample_rate) {
     var fr = filter_svf_new(ec, q, sample_rate);
     if (naad_is_err(fr) == 1) { fr = 0; }
     var vf = alloc(sizeof(NVoiceFilter));
+    if (vf == 0) { return 0; }
     var active = 0;
-    if (fl != 0) { active = 1; }
+    if (fl != 0) { if (fr != 0) { active = 1; } }
     NVoiceFilter_set_active(vf, active);
     NVoiceFilter_set_last_cutoff(vf, ec);
     NVoiceFilter_set_filter_l(vf, fl);
@@ -205,9 +210,14 @@ fn n_ignore(v) { return 0; }
 # this slot is dereferenced on the first frame. The oracle's `Lfo::new(..).ok()`: a rate naad
 # refuses means no LFO, and the voice plays without one. n_engine_new does not refuse the rate
 # either: the oracle's constructor cannot fail, and no caller checks it for a code.
+#
+# A refused ALLOCATION is another matter: naad reports it too (its ADR-0010), and answering 0 would
+# build a voice whose LFOs are silently missing for good. So that one is NIDHI_ERR_PLAYBACK, and
+# n_voice_new refuses the voice.
 #must_use
 fn n_voice_lfo_new(sample_rate) {
     var lfo = modulation_lfo_new(MODULATION_LFO_SINE, F64_ONE, sample_rate);
+    if (lfo == NAAD_ERR_ALLOCATION) { return NIDHI_ERR_PLAYBACK; }
     if (naad_is_err(lfo) == 1) { return 0; }
     return lfo;
 }
@@ -224,9 +234,10 @@ fn n_voice_new(sample_rate) {
     NSamplerVoice_set_note(v, 0);
     NSamplerVoice_set_age(v, 0);
     NSamplerVoice_set_forward(v, 1);
-    # nidhi's own allocations here are checked (2.3.0): the two configs and the filter struct. The
-    # envelopes, LFOs and smoother are naad objects, and a refusal inside a naad constructor stops
-    # at the null page by naad's own design (its ADR-0006), so there is nothing here to check.
+    # nidhi's own allocations here are checked (2.3.0): the two configs and the filter struct. So are
+    # the LFOs, whose naad constructor reports a refusal (naad ADR-0010). The envelopes and the
+    # smoother are naad objects too, and a refusal inside those stops at the null page by naad's own
+    # design (its ADR-0006), so there is nothing here to check.
     var aenv = n_amp_envelope_new(n_adsr_config_default(), sample_rate);
     if (aenv <= 0) { return 0; }
     NSamplerVoice_set_amp_env(v, aenv);
@@ -244,9 +255,13 @@ fn n_voice_new(sample_rate) {
     NSamplerVoice_set_pressure(v, 0);
     NSamplerVoice_set_brightness(v, F64_HALF);
     NSamplerVoice_set_choke_group(v, 0);
-    NSamplerVoice_set_pitch_lfo(v, n_voice_lfo_new(sample_rate));
+    var plfo = n_voice_lfo_new(sample_rate);
+    if (plfo < 0) { return 0; }
+    NSamplerVoice_set_pitch_lfo(v, plfo);
     NSamplerVoice_set_pitch_lfo_depth(v, 0);
-    NSamplerVoice_set_filter_lfo(v, n_voice_lfo_new(sample_rate));
+    var flfo = n_voice_lfo_new(sample_rate);
+    if (flfo < 0) { return 0; }
+    NSamplerVoice_set_filter_lfo(v, flfo);
     NSamplerVoice_set_filter_lfo_depth(v, 0);
     NSamplerVoice_set_fil_keytrack(v, 0);
     NSamplerVoice_set_cutoff_smoother(v, smoothing_new(f64_div(f64_from(5), f64_from(1000)), sample_rate, 0));
@@ -291,7 +306,10 @@ fn n_engine_new(max_voices, sample_rate) {
     var mv = max_voices;
     if (mv < 1) { mv = 1; }
     if (mv > 128) { mv = 128; }
-    var voices = vec_new();
+    # Sized once: vec_push ends the process when a grow is refused, and the grow from vec_new's 16
+    # slots to 128 left 896 bytes of outgrown buffers behind.
+    var voices = n_vec_with_cap(mv);
+    if (voices == 0) { return 0; }
     var i = 0;
     while (i < mv) {
         var nvoice = n_voice_new(sample_rate);

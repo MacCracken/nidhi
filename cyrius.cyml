@@ -5,7 +5,7 @@ description = "nidhi — Sample playback engine (Cyrius port): key/velocity zone
 license = "GPL-3.0-only"
 repository = "https://github.com/MacCracken/nidhi"
 language = "cyrius"
-cyrius = "6.7.18"
+cyrius = "6.7.24"
 
 [build]
 entry = "programs/smoke.cyr"
@@ -42,19 +42,20 @@ stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args", "ass
 # nidhi uses naad fully for DSP (ADSR, filters, LFOs, effects, voice mgmt,
 # interpolation, onset/normalize). naad transitively references hisab + goonj, and
 # shravan references sankoch — declared here so the flat bundle resolves.
-# Every tag below is both the newest upstream tag and the matched set for cyrius 6.7.18:
-# naad, hisab and shravan pin exactly that toolchain. goonj 2.3.2 arrives transitively
-# (naad's). sankoch 2.8.9 is the copy the 6.7.18 snapshot bundles. sakshi 2.5.10 is a
-# stdlib leaf from that snapshot since hisab 3.4.2, not a package, so cyrius.lock no
-# longer commit-pins it.
+# Every tag below is the newest release whose own cyrius pin is 6.7.24 or older, and the
+# four are a matched set: naad, hisab and shravan pin exactly 6.7.24. sankoch 2.10.2 is the
+# copy the 6.7.24 snapshot bundles; 2.10.3 and later pin cyrius 6.8. Two more arrive
+# transitively: goonj 2.4.0 (naad's) and bayan 1.11.7 (shravan's; 1.11.8 and later pin 6.8).
+# sakshi 2.7.1 is a stdlib leaf from the snapshot since hisab 3.4.2, not a package, so
+# cyrius.lock no longer commit-pins it.
 [deps.naad]
 git = "https://github.com/MacCracken/naad.git"
-tag = "2.3.5"
+tag = "2.3.6"
 modules = ["dist/naad.cyr"]
 
 [deps.hisab]
 git = "https://github.com/MacCracken/hisab.git"
-tag = "3.5.0"
+tag = "3.6.0"
 modules = ["dist/hisab.cyr"]
 
 # Keep sankoch ABOVE shravan. Both define a global `detect_format`, deps are prepended
@@ -65,10 +66,10 @@ modules = ["dist/hisab.cyr"]
 # every audio file. shravan keeps `detect_format` as a wrapper until its 3.0.
 [deps.sankoch]
 git = "https://github.com/MacCracken/sankoch.git"
-tag = "2.8.9"
+tag = "2.10.2"
 modules = ["dist/sankoch.cyr"]
 
 [deps.shravan]
 git = "https://github.com/MacCracken/shravan.git"
-tag = "2.12.4"
+tag = "2.12.7"
 modules = ["dist/shravan.cyr"]

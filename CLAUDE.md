@@ -26,16 +26,16 @@ consumed by **dhvani** (audio engine) and thereby **shruti** (DAW), replacing
 
 Declared in `cyrius.cyml [deps.*]` (git + tag + `dist/*.cyr` bundle), resolved by `cyrius deps`:
 
-- **naad** (2.3.5) — DSP: SVF/biquad filters, ADSR, LFOs, effects, voice management, interpolation,
+- **naad** (2.3.6) — DSP: SVF/biquad filters, ADSR, LFOs, effects, voice management, interpolation,
   onset/normalize helpers. **Use naad fully** — do not reimplement DSP naad already provides.
-- **shravan** (2.12.4) — audio codecs (WAV decode/encode + streaming), behind the `io` module. It
+- **shravan** (2.12.7) — audio codecs (WAV decode/encode + streaming), behind the `io` module. It
   declares its own bayan (the JSON-only bundle), so nidhi does not list the `bayan` stdlib leaf:
   listing it links the full bayan instead.
-- **sankoch** (2.8.9) — compression, shravan's dep; the copy the 6.7.18 snapshot bundles. Kept above
+- **sankoch** (2.10.2) — compression, shravan's dep; the copy the 6.7.24 snapshot bundles. Kept above
   `[deps.shravan]` in `cyrius.cyml`: both define a global `detect_format`, deps are prepended in
   manifest order, and every call binds the last definition since cyrius 6.6.20. Since shravan 2.9.2
   only a direct `detect_format` caller sees the order (`tests/io.tcyr` pins it); decoding does not.
-- **hisab** (3.5.0) — math (pulled transitively by naad; also directly available).
+- **hisab** (3.6.0) — math (pulled transitively by naad; also directly available).
 
 ## Quick Start
 
@@ -82,7 +82,7 @@ Modules are **self-contained**: NO `include` between `src/*.cyr` files; stdlib a
   depends on it **by path** — never modify a restored oracle tree.
 - **Parity = feature-set, not behavioral clone** — reproduce capabilities (same benchmarks), but
   take cleaner routes where naad/Cyrius idioms offer them. Behavior tracks naad (== Rust std path).
-- **Samples/floats are f64** — Cyrius has no f32; every Rust `f32` is an f64 bit-pattern via
+- **Samples/floats are f64** — nidhi uses no `f32`; every Rust `f32` is an f64 bit-pattern via
   `f64_add/mul/div/...`, `f64_from(int)` / `f64_to(bits)` (truncates). Matches naad/shravan.
 - **Symbols are `n_`/`N`-prefixed** (`NSample`, `n_zone_new`) to avoid collisions in the flat
   concatenated bundle namespace.
@@ -91,7 +91,8 @@ Modules are **self-contained**: NO `include` between `src/*.cyr` files; stdlib a
   `Serialize + Deserialize` on every public type; the port dropped it and four documents
   (including this one) claimed otherwise until 2.0.6. See
   [ADR 0003](docs/adr/0003-serde-is-not-ported.md).
-- **No inline comments inside a `struct { }` body** (breaks the Cyrius parser — put them above).
+- **Comments go above a `struct`, not inside its body** (house style: they broke older parsers,
+  though cyrius 6.7.24 accepts them).
 - **Test a length in f64 BEFORE `f64_to`.** The cast has saturated since cyrius 6.6.8, so a floor
   such as `if (n < 1)` no longer catches an overflow. Compare against `VEC_CAP_MAX` first
   (naad ADR-0004); `delay_len_overflows` does it for delays.

@@ -30,8 +30,33 @@ fn main() {
     # +0.0 (bit pattern 0) stays 0
     assert_eq(n_flush_denormal(0), 0, "zero stays zero");
 
+    # --- 2.3.1: these two now call the stdlib. The expected values are Rust's f64::round and the
+    # contract nidhi's callers rely on, written out, not taken from either implementation. ---
+    test_group("round half away from zero (2.3.1)");
+    assert_eq(n_round_half_away(0x3FDFFFFFFFFFFFFF), 0, "0.49999999999999994 -> 0");
+    assert_eq(n_round_half_away(F64_HALF), 0x3FF0000000000000, "0.5 -> 1");
+    assert_eq(n_round_half_away(0xBFE0000000000000), 0xBFF0000000000000, "-0.5 -> -1");
+    assert_eq(n_round_half_away(0xBFD999999999999A), 0x8000000000000000, "-0.4 -> -0");
+    assert_eq(n_round_half_away(0xC004000000000000), 0xC008000000000000, "-2.5 -> -3");
+    assert_eq(n_round_half_away(0x4330000000000001), 0x4330000000000001, "2^52 + 1 is whole already");
+    assert_eq(n_round_half_away(0x432FFFFFFFFFFFFF), 0x4330000000000000, "2^52 - 0.5 -> 2^52");
+    assert_eq(n_round_half_away(0x7FF0000000000000), 0x7FF0000000000000, "inf stays");
+    assert_eq(n_is_finite(n_round_half_away(0x7FF8000000000000)), 0, "NaN stays NaN");
+
+    test_group("a vec sized once (2.3.1)");
+    var wc = n_vec_with_cap(5);
+    assert_eq(vec_cap(wc), 5, "room for exactly 5");
+    assert_eq(vec_len(wc), 0, "and empty");
+    var wi = 0;
+    while (wi < 6) { vec_push(wc, wi * 3); wi = wi + 1; }
+    assert_eq(vec_len(wc), 6, "a sixth push still grows it");
+    assert_eq(vec_get(wc, 4), 12, "with its elements");
+    assert(vec_cap(n_vec_with_cap(0)) > 0, "0 asks for an ordinary empty vec, with a buffer");
+    assert(n_vec_with_cap(0 - 1) > 0, "and so does a negative count");
+    assert_eq(n_vec_with_cap(VEC_CAP_MAX + 1), 0, "past VEC_CAP_MAX is refused");
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

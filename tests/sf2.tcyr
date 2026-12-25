@@ -4,6 +4,7 @@
 include "src/error.cyr"
 include "src/f64_util.cyr"
 include "src/loop_mode.cyr"
+include "src/envelope.cyr"
 include "src/zone.cyr"
 include "src/sample.cyr"
 include "src/instrument.cyr"
@@ -440,7 +441,8 @@ fn main() {
     while (ai < 65536) {
         var sv = ai;
         if (sv >= 0x8000) { sv = sv - 0x10000; }
-        if (vec_get(pv, ai) != f64_div(f64_from(sv), f64_from(32768))) { bad = bad + 1; }
+        var want: i64 = f64_div(f64_from(sv), f64_from(32768));
+        if (vec_get(pv, ai) != want) { bad = bad + 1; }
         ai = ai + 1;
     }
     assert_eq(bad, 0, "every 16-bit value bit-identical to the oracle's x / 32768");
@@ -508,4 +510,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

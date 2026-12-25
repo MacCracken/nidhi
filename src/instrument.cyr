@@ -1,5 +1,5 @@
 # instrument.cyr -- Instrument: zone collection + round-robin voice selection
-# Requires: alloc, vec, zone (n_zone_matches, NZone_group, NZone_sample_id)
+# Requires: alloc, vec, error, zone (n_zone_matches, NZone_group, NZone_sample_id)
 #
 # Ports rust-old/src/instrument.rs. zones and rr_counters are stdlib vecs. rr_counters is
 # indexed BY GROUP NUMBER (length >= max_group+1); group 0 is ungrouped and uses no counter.
@@ -84,16 +84,20 @@ fn n_instrument_add_zone(inst, zone) {
     return 0;
 }
 
-# find_zones(note, vel) -> vec of matching NZone pointers (in zone order).
+# find_zones(note, vel) -> vec of matching NZone pointers (in zone order), or 0 when it cannot be
+# allocated: a list with some matches missing would read as the whole answer.
 #must_use
 fn n_instrument_find_zones(inst, note, vel) {
     var zones = NInstrument_zones(inst);
     var out = vec_new();
+    if (out == 0) { return 0; }
     var n = vec_len(zones);
     var i = 0;
     while (i < n) {
         var z = vec_get(zones, i);
-        if (n_zone_matches(z, note, vel) == 1) { vec_push(out, z); }
+        if (n_zone_matches(z, note, vel) == 1) {
+            if (vec_push_a(default_alloc(), out, z) < 0) { return 0; }
+        }
         i = i + 1;
     }
     return out;

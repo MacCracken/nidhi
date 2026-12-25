@@ -46,9 +46,11 @@ struct NEffectSlot {
     state;
 }
 
+# -> an empty slot, or 0 when the allocation is refused.
 #must_use
 fn n_effect_slot_new() {
     var s = alloc(sizeof(NEffectSlot));
+    if (s == 0) { return 0; }
     NEffectSlot_set_effect_type(s, FX_NONE);
     NEffectSlot_set_state_type(s, FX_NONE);
     NEffectSlot_set_bypass(s, 0);
@@ -77,7 +79,10 @@ fn n_effect_chain_new(sample_rate) {
     if (c == 0) { return 0; }
     var sc = alloc(sizeof(ReverbStereo));
     if (sc == 0) { return 0; }
-    NEffectChain_set_slots(c, vec_new());
+    # vec_new's 16 slots are past N_FX_MAX_SLOTS, so no add ever grows it.
+    var slots = vec_new();
+    if (slots == 0) { return 0; }
+    NEffectChain_set_slots(c, slots);
     NEffectChain_set_sample_rate(c, sample_rate);
     NEffectChain_set_scratch(c, sc);
     return c;
@@ -122,12 +127,16 @@ fn n_effect_chain_create_state(chain, effect_type) {
     return 0;
 }
 
-# add(effect_type) -> 1 on success, 0 if the chain is already full (MAX_SLOTS).
+# add(effect_type) -> 1 on success, 0 if the chain is already full (MAX_SLOTS), is no chain (0 or
+# an error code), or its slot cannot be allocated. On 0 the chain is unchanged. A refusal inside the
+# effect itself stops at the null page, by naad's design (its ADR-0006).
 #must_use
 fn n_effect_chain_add(chain, effect_type) {
+    if (chain <= 0) { return 0; }
     var slots = NEffectChain_slots(chain);
     if (vec_len(slots) >= N_FX_MAX_SLOTS) { return 0; }
     var slot = n_effect_slot_new();
+    if (slot == 0) { return 0; }
     NEffectSlot_set_effect_type(slot, effect_type);
     NEffectSlot_set_state(slot, n_effect_chain_create_state(chain, effect_type));
     NEffectSlot_set_state_type(slot, effect_type);

@@ -69,3 +69,13 @@ every type, and a round-trip test per type. Tracked in `docs/development/roadmap
   question would have to be answered under time pressure.
 - **Leave the documents alone.** They actively mislead. `src/error.cyr` points a reader at
   `zone.cyr` "for an example", and there is nothing there.
+
+## Amendment (2.3.1, 2026-12-24): the language no longer stands in the way
+
+Neither of the two facts above holds on cyrius 6.7.24. `#derive(Serialize)` and `#derive(Deserialize)`
+take structs of up to 256 fields, and the second writes the from-JSON function. Tried on a copy of
+`NZone` with its 34 fields: written to JSON and read back, every field had the bits it started with.
+
+The decision stands: serde is a feature, and no consumer asks for it. What a first version would still
+have to settle is how the f64 fields are written (undeclared, they come out as integers holding the
+bit pattern), what happens to the `adsr` and `fileg` pointers, and the round-trip test per type.

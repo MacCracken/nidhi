@@ -16,6 +16,15 @@ fn approx(a, b, tol) {
     return 0;
 }
 
+# Sample k of a fixed full-scale noise.
+fn noise_at(k) { return f64_div(f64_from(((k * 7919) % 2001) - 1000), f64_from(1000)); }
+
+fn run_noise(chain, out) {
+    var i = 0;
+    while (i < 512) { vec_push(out, n_effect_chain_process_sample(chain, noise_at(i))); i = i + 1; }
+    return 0;
+}
+
 fn main() {
     alloc_init();
     var tol = f64_div(F64_ONE, f64_from(100));
@@ -133,8 +142,59 @@ fn main() {
     }
     assert(cho_diff > 3000, "most of 4000 samples differ from the dry input");
 
+    # --- 2.3.1: a host may put everything a render allocates in a scope and take it back ---
+    # naad 2.3.5 built its dB table on the heap at the compressor's first use and kept the pointer,
+    # so a first use inside alloc_push left it reading whatever came to lie there: every one of
+    # these samples came out wrong. naad 2.3.6 keeps the table in static storage. This suite must
+    # not have run a live compressor before this point.
+    test_group("effects survive a first use inside an allocation scope (2.3.1)");
+    var scope_fx = vec_new();
+    vec_push(scope_fx, FX_COMPRESSOR);
+    vec_push(scope_fx, FX_LIMITER);
+    vec_push(scope_fx, FX_REVERB);
+    vec_push(scope_fx, FX_CHORUS);
+    vec_push(scope_fx, FX_DELAY);
+    var arena = arena_allocator_growable(65536);
+    var si = 0;
+    while (si < vec_len(scope_fx)) {
+        var kind = vec_get(scope_fx, si);
+        var inside = n_vec_with_cap(512);
+        var later = n_vec_with_cap(512);
+        assert_eq(alloc_push(arena), 0, "scope opened");
+        var chain_in = n_effect_chain_new(sr);
+        ignore(n_effect_chain_add(chain_in, kind));
+        run_noise(chain_in, inside);
+        assert_eq(alloc_pop(), 0, "scope closed");
+        reset_via(arena);
+        # Fill what the scope gave back with a value no table holds.
+        ignore(alloc_push(arena));
+        var fill = 0;
+        while (fill < 4000) {
+            var block = alloc(64);
+            var w = 0;
+            while (w < 8) { store64(block + w * 8, 0x7FF8000000000000); w = w + 1; }
+            fill = fill + 1;
+        }
+        ignore(alloc_pop());
+        var chain_out = n_effect_chain_new(sr);
+        ignore(n_effect_chain_add(chain_out, kind));
+        run_noise(chain_out, later);
+        var moved = 0;
+        var changed = 0;
+        var k = 0;
+        while (k < 512) {
+            if (vec_get(inside, k) != vec_get(later, k)) { moved = moved + 1; }
+            if (vec_get(inside, k) != noise_at(k)) { changed = changed + 1; }
+            k = k + 1;
+        }
+        assert_eq(moved, 0, "the effect gives the same 512 samples after the scope is gone");
+        # The delay's 0.3 s line is longer than the run, so it has nothing to add yet.
+        if (kind != FX_DELAY) { assert(changed > 0, "and does something to them"); }
+        si = si + 1;
+    }
+
     return assert_summary();
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

@@ -51,8 +51,8 @@ fn n_adsr_config_new(attack_samples, decay_samples, sustain_level, release_sampl
 # Each count is saturated to u32 range BEFORE f64_to, as Rust's `as u32` does. f64_to itself
 # saturates to i64 range only since cyrius 6.6.8; before that anything out of range cast to
 # i64::MIN and collapsed to 0, so an "infinite" attack/release became INSTANTANEOUS. The clamp
-# keeps both toolchains on the requested envelope. Operand order matters for NaN safety:
-# f64_min(f64_max(x, lo), hi) propagates the clamp, the reverse does not.
+# keeps both toolchains on the requested envelope. x is the first operand on purpose: before cyrius
+# 6.7.21, f64_max and f64_min dropped a NaN only there.
 #must_use
 fn n_adsr_config_from_seconds(attack, decay, sustain, release, sample_rate) {
     var cap = f64_from(4294967295);

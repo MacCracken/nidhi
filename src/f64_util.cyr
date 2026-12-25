@@ -1,5 +1,5 @@
 # f64_util.cyr -- nidhi f64 helpers (self-contained, no naad dependency)
-# Requires: math (f64_abs, f64_lt), alloc + vec (n_vec_with_cap)
+# Requires: math (f64_abs, f64_lt, f64_round_ties_away), vec (n_vec_with_cap)
 #
 # f64 values are IEEE-754 bit patterns in i64 slots. nidhi's Rust is written in
 # f32 but Cyrius has only f64 (ADR-002: everything is i64) -- every f32 becomes an
@@ -50,19 +50,11 @@ fn n_flush_denormal(x) {
 # target length -- so any (input_len * ratio) landing exactly on .5 produced an output one
 # frame shorter than Rust's.
 #
-# Computed from floor/ceil rather than floor(x + 0.5), which is subtly wrong: for
-# x = 0.49999999999999994 the addition rounds up to exactly 1.0 and floor then yields 1.
+# floor(x + 0.5) is no substitute: for x = 0.49999999999999994 the addition rounds up to exactly
+# 1.0 and floor then yields 1. The stdlib has the rounding since cyrius 6.7.21
+# (f64_round_ties_away); until 2.3.1 it was computed here from floor and ceil, to the same bits.
 #must_use
-fn n_round_half_away(x) {
-    if (f64_lt(x, 0) == 1) {
-        var c = f64_ceil(x);
-        if (f64_ge(f64_sub(c, x), F64_HALF) == 1) { return f64_sub(c, F64_ONE); }
-        return c;
-    }
-    var f = f64_floor(x);
-    if (f64_ge(f64_sub(x, f), F64_HALF) == 1) { return f64_add(f, F64_ONE); }
-    return f;
-}
+fn n_round_half_away(x) { return f64_round_ties_away(x); }
 
 # n_vec_with_cap(n) -> an empty vec with room for exactly n elements, or 0 when it cannot be
 # allocated (n past VEC_CAP_MAX included). For a sample buffer whose final length is known before
@@ -71,19 +63,12 @@ fn n_round_half_away(x) {
 # 8.00 MB here. Shared by sf2.cyr and io.cyr, which cannot see each other (sf2's tests link no
 # shravan), so it lives in the one module both include.
 #
-# The {data, len, cap} header is lib/vec.cyr's own (vec_new_a writes the same three slots), so
-# vec_push/vec_get treat the result as any other vec and still grow it past n. A caller that
-# fills the buffer through load64(v) instead of vec_push stores the final length at v + 8.
+# This is the stdlib's vec_with_capacity, except that n <= 0 is an ordinary empty vec, where
+# vec_with_capacity gives a vec with no buffer for 0 and refuses a negative n. vec_push still grows
+# the result past n. A caller that fills the buffer through load64(v) instead of vec_push stores the
+# final length at v + 8 (lib/vec.cyr documents the {data, len, cap} header).
 #must_use
 fn n_vec_with_cap(n) {
     if (n <= 0) { return vec_new(); }
-    if (n > VEC_CAP_MAX) { return 0; }
-    var v = alloc(24);
-    if (v == 0) { return 0; }
-    var data = alloc(n * 8);
-    if (data == 0) { return 0; }
-    store64(v, data);
-    store64(v + 8, 0);
-    store64(v + 16, n);
-    return v;
+    return vec_with_capacity(n);
 }

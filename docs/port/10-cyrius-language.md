@@ -7,6 +7,15 @@
 > **v6.2.x / v6.3.x**. When this brief and the compiler disagree, the compiler
 > and `src/main.cyr`'s HEAP MAP win.
 
+> ⚠ **Kept as written for the port; the language has moved on.** On cyrius 6.7.24 these exist,
+> where the text below says they do not or only in part:
+> - **`f32`** is a value type with arithmetic. nidhi uses none: its samples are f64 (§0, §4c, §19).
+> - **`#inline`** is an attribute you write (§15, §19). Its limits are in
+>   [brief 13](13-hisab-lib-template.md), §5b.
+> - **Generics** whose bodies branch, and **`trait` / `impl` / `dyn`** (§16, §18, §19).
+> - **`bool`, `const` and negative literals** (§0, §19).
+> - **`#derive(Deserialize)`** (§19); see [ADR 0003](../adr/0003-serde-is-not-ported.md).
+
 ---
 
 ## 0. The one mental model you must internalize

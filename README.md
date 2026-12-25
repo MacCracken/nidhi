@@ -110,7 +110,8 @@ var res = sf2_parse(bytes, len);                # negative NIDHI_ERR_IMPORT on f
 
 Modules are self-contained with **no includes between them** — `dist/nidhi.cyr` is a plain
 concatenation in dependency order, so the whole library shares one flat namespace with its
-dependencies. That is why every symbol carries an `n_` / `N` prefix.
+dependencies. That is why symbols carry an `n_` / `N` prefix, most of them so far
+([ADR 0005](docs/adr/0005-namespace-prefix-scope.md)).
 
 ## Documentation
 
@@ -130,4 +131,4 @@ dependencies. That is why every symbol carries an `n_` / `N` prefix.
 
 ## License
 
-GPL-3.0-only
+GPL-3.0-only, version 3 of the License only. See [LICENSE](LICENSE).

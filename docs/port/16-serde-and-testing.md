@@ -3,7 +3,8 @@
 > kept as the design record, not as a description of the code. The decision and its reasoning
 > are in [ADR 0003](../adr/0003-serde-is-not-ported.md). Note in particular that `NZone` has 32
 > fields against the 16-field guidance below, and that Cyrius has no traits, so there is no
-> `Deserialize` to derive.
+> `Deserialize` to derive. (Both were true when this was written and neither is on cyrius 6.7.24; the
+> ADR's 2.3.1 amendment says what is left.)
 
 # Port Brief 16 — Serde & Testing in Cyrius
 

@@ -76,3 +76,10 @@ closes two more doors of the same kind, where clamping has no bound to clamp to,
 
 Both are oracle-faithful defects: Rust computed the same gains. A finite input normalizes exactly
 as before.
+
+## Amendment (2.3.1, 2026-12-24): the stdlib's `f64_min` and `f64_max` ignore a NaN on either side
+
+Since cyrius 6.7.21 `f64_min` and `f64_max` return the other operand when one is NaN, whichever side
+it is on. The Context above describes the older ones, which dropped a NaN only as the first operand.
+Every clamp here passes the parameter first, so each still lands on the same bound, and
+`tests/zone.tcyr` passes unchanged.

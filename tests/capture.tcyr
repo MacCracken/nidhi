@@ -148,6 +148,24 @@ fn main() {
     var shorts = n_sample_from_mono(shortd, 44100);
     assert_eq(vec_len(n_detect_loop_points(shorts, 100)), 0, "short sample -> no candidates");
 
+    # A sine of period 50 that starts half a frame before zero: it rises through zero between
+    # frames 0 and 1 and between 50 and 51, so 100 frames hold two crossings and 50 frames one.
+    test_group("detect_loop_points: two crossings are enough, one is not (2.3.1)");
+    var twod = vec_new();
+    var oned = vec_new();
+    i = 0;
+    while (i < 100) {
+        var sv = f64_sin(f64_div(f64_mul(two_pi, f64_sub(f64_from(i), half)), f64_from(50)));
+        vec_push(twod, sv);
+        if (i < 50) { vec_push(oned, sv); }
+        i = i + 1;
+    }
+    var twol = n_detect_loop_points(n_sample_from_mono(twod, 44100), 40);
+    assert_eq(vec_len(twol), 1, "two crossings make one pair");
+    assert_eq(load64(vec_get(twol, 0)), 1, "starting at the first");
+    assert_eq(load64(vec_get(twol, 0) + 8), 51, "ending at the second");
+    assert_eq(vec_len(n_detect_loop_points(n_sample_from_mono(oned, 44100), 20)), 0, "one crossing makes none");
+
     test_group("finish_processed");
     var rp = n_recorder_new(44100, 1);
     var pre = vec_new();
@@ -273,7 +291,8 @@ fn main() {
     }
     assert_eq(pbad, 0, "noise: same pairs, same order as the full stable sort");
     # Deterministic: the old code kept three vecs of EVERY candidate; now only mono, the
-    # crossings and three lists of 10 are allocated. Bound computed from the push-doubling caps.
+    # crossings and three lists of 10 are allocated. Mono and the crossings are sized once since
+    # 2.3.1 (push-doubling cost 16 * np2(88200) + 16 * np2(ncr)).
     var nz = lcg_noise(88200, 12345);
     var ncr = 0;
     var zi = 1;
@@ -290,7 +309,7 @@ fn main() {
     var lt1 = clock_now_ns();
     var lused = alloc_used() - la0;
     assert_eq(vec_len(nlp), 10, "2 s of noise: 10 pairs");
-    assert(lused < 16 * np2(88200) + 16 * np2(ncr) + 4096, "no per-candidate storage");
+    assert(lused < 8 * 88200 + 8 * ncr + 4096, "no per-candidate storage, and no outgrown buffers");
     # 2 s of noise took 4087 ms; now ~23 ms. 1 s is 40x headroom, not a tight timing test.
     assert((lt1 - lt0) / 1000000 < 1000, "2 s of noise in under 1 s (was 4.1 s)");
 
@@ -310,4 +329,4 @@ fn main() {
 }
 
 var exit_code = main();
-syscall(60, exit_code);
+syscall(SYS_EXIT, exit_code);

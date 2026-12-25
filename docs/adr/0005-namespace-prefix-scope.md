@@ -75,3 +75,11 @@ Before the remaining sweep is worth starting:
    movement is a real defect).
 4. Note that `FILTER_*` is the family naad renamed **its** copy of in 2.2.0 specifically to
    de-collide with nidhi's. Renaming nidhi's too is safe, but the history is worth knowing.
+
+## Amendment (2.3.1, 2026-12-24): when a duplicate `var` is silent
+
+The Context says that Cyrius is silent on a duplicate `var`. It warns when both values are constants
+and they differ, and says nothing when they are equal or when either is set at run time
+([architecture 002](../architecture/002-one-flat-namespace.md)). A `CC_RIFF` with another value would
+therefore have drawn a warning. The decision does not change: a warning in a consumer's build is not
+where a collision should be found.

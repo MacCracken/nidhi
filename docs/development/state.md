@@ -5,15 +5,17 @@
 
 ## Version
 
-**2.3.0** — 2026-11-18. The rest of 2.2.2's hardening:
-- every constructor nidhi owns, and the SFZ and SF2 importers, report a refused allocation instead
-  of writing through it;
-- SF2 records are read lazily (a 42 MB record table costs 2,664 B, not 251.7 MB);
-- SFZ has a `(ptr, len)` entry point (`n_sfz_parse_n`);
-- two guard-page fuzz harnesses.
+**2.3.1** — 2026-12-24. cyrius 6.7.24 and the newest dependencies that pin it or an older one:
+- two faults in dependencies that a host could reach through nidhi are closed: a compressor or a
+  FLAC first used inside an allocation scope went on reading memory the host had taken back;
+- the allocations 2.3.0's sweep had missed report a refusal (effect chain, voice filter, LFOs,
+  stretcher, trim, onset and loop detection, zone search);
+- a consumer needs cyrius 6.7.23.
 
-No output changes on valid input.
-Follows 2.2.2 (newest dependencies and a P(-1) sweep: hostile-file crashes closed, nine oracle
+Output is byte-identical to 2.3.0 on x86_64 in the release differential; on aarch64 the compressor
+and limiter can move in the last bits (cyrius's `f64_exp`).
+Follows 2.3.0 (every constructor and both importers report a refused allocation, SF2 records read
+in place, `n_sfz_parse_n`, two guard-page fuzz harnesses), 2.2.2 (newest dependencies and a P(-1) sweep: hostile-file crashes closed, nine oracle
 defects fixed by decision in ADRs 0006 to 0012, render paths 8 to 38 % faster), 2.2.1 (cyrius 6.7.18; high-pass, band-pass and notch voices no longer allocate), 2.2.0 (cyrius 6.7.9; a consumer needs 6.7.5 or later), 2.1.3 (cyrius 6.6.20: WAV
 loading, time-stretch and the delay effect repaired, render output moved by at most −243 dB, and
 a sample rate naad refuses no longer crashes the engine),
@@ -24,7 +26,7 @@ inherits the previous note's cutoff), 2.1.0 (zone volume applied, streaming read
 
 ## Toolchain
 
-- **Cyrius pin**: `6.7.18` (in `cyrius.cyml [package].cyrius` — the single source of truth; CI
+- **Cyrius pin**: `6.7.24` (in `cyrius.cyml [package].cyrius` — the single source of truth; CI
   reads it rather than hardcoding a version)
 
 ## Source
@@ -42,11 +44,16 @@ inherits the previous note's cutoff), 2.1.0 (zone volume applied, streaming read
 
 ## Tests
 
-- **16 suites / 1,059 assertions / 0 failures** (`cyrius test`). The build prints no `src/`
-  warning, and `cyrius fmt --check` is clean on every source file.
+- **16 suites / 1,291 assertions / 0 failures** (`cyrius test`; the same on aarch64 under qemu and
+  on agnos under mirshi). The build prints no `src/` warning, and `cyrius fmt --check` is clean on
+  every source file.
 - **Refused allocations**: `tests/alloc_refused.tcyr` replaces the stdlib `alloc` and refuses each
-  allocation of every nidhi constructor in turn. `tests/sf2.tcyr` and `tests/sfz.tcyr` lower
-  `ALLOC_MAX` to refuse inside the importers.
+  allocation in turn, in every nidhi constructor that builds no naad object and, since 2.3.1, in trim,
+  loop and onset detection, the zone search and all four paths of a stretch. Of an engine it refuses
+  the three before the first voice, and of a voice the two before the first envelope, the filter's and
+  the LFOs'. The second envelope's config and what follows the voices in an engine are checked in the
+  code but have no test.
+  `tests/sf2.tcyr` and `tests/sfz.tcyr` lower `ALLOC_MAX` to refuse inside the importers.
 - Render path **and `note_on`** asserted allocation-free: `alloc_used()` delta of 0 across 20
   blocks at 8 and 64 voices in every filter mode, and 0 bytes per note_on/note_off pair
   (`tests/engine.tcyr`)
@@ -58,8 +65,8 @@ inherits the previous note's cutoff), 2.1.0 (zone volume applied, streaming read
     Each falls back to a plain buffer, and says so, where `cyr_mmap` is unavailable (agnos).
   - The 2.2.2 SF2 and SFZ bombs are also pinned as regression tests in `tests/sf2.tcyr` and
     `tests/sfz.tcyr`.
-- **Benchmarks**: `tests/nidhi.bcyr`, 16 measurements reproducing the 7 Rust criterion
-  benchmarks. See [`BENCHMARKS.md`](../../BENCHMARKS.md) and
+- **Benchmarks**: `tests/nidhi.bcyr`, 17 measurements: the 16 that reproduce the 7 Rust
+  criterion benchmarks, and a high-pass one. See [`BENCHMARKS.md`](../../BENCHMARKS.md) and
   [`bench-history.csv`](../../bench-history.csv).
 
 ## Dependencies
@@ -68,20 +75,21 @@ Direct (declared in `cyrius.cyml`):
 
 - **stdlib** — string, fmt, alloc, vec, str, syscalls, io, args, assert, bench, tagged, result,
   fnptr, math, ganita, hashmap, thread (no `bayan` since 2.2.1: shravan declares its own)
-- **naad** 2.3.5 — DSP (SVF filters, ADSR, LFOs, effects, voice management, interpolation)
-- **sankoch** 2.8.9 — compression, shravan's dep. Kept above shravan: both define `detect_format`,
+- **naad** 2.3.6 — DSP (SVF filters, ADSR, LFOs, effects, voice management, interpolation)
+- **sankoch** 2.10.2 — compression, shravan's dep. Kept above shravan: both define `detect_format`,
   and the last definition wins every call. Since shravan 2.9.2 only a direct caller sees it
-- **shravan** 2.12.4 — audio codecs, behind `src/io.cyr`. `n_load_wav` reads the file itself and
+- **shravan** 2.12.7 — audio codecs, behind `src/io.cyr`. `n_load_wav` reads the file itself and
   decodes through shravan's `codec_open` dispatch (WAV, AIFF, FLAC, OGG, MP3, ALAC, AAC/MP4,
   Opus). `n_load_wav_from_memory` and the stream reader are WAV-only, as in the oracle
-- **hisab** 3.5.0 — math
+- **hisab** 3.6.0 — math
 
-Transitive, resolved into `lib/`: **goonj** 2.3.2, **bayan** 1.11.1 (`dist/bayan-json.cyr`,
-shravan's). **sakshi** 2.5.10 is a stdlib leaf from the 6.7.18 snapshot since hisab 3.4.2.
+Transitive, resolved into `lib/`: **goonj** 2.4.0, **bayan** 1.11.7 (`dist/bayan-json.cyr`,
+shravan's), and the stdlib leaf **freelist**, which shravan's codec tables live in since 2.12.7.
+**sakshi** 2.7.1 is a stdlib leaf from the 6.7.24 snapshot since hisab 3.4.2.
 
-`dist/nidhi.deps` names the one stdlib leaf the bundle needs beyond its deps: **hashmap** (the SFZ
-parser, since 2.2.2). A consumer that vendors `dist/nidhi.cyr` by hand needs it in its own
-`[deps].stdlib`.
+`dist/nidhi.deps` names the one stdlib leaf the bundle itself needs: **hashmap** (the SFZ parser,
+since 2.2.2). Its dependencies name theirs. A consumer that vendors `dist/nidhi.cyr` by hand needs
+it in its own `[deps].stdlib`.
 
 ## Consumers
 
@@ -93,19 +101,28 @@ parser, since 2.2.2). A consumer that vendors `dist/nidhi.cyr` by hand needs it 
 Everything is pinned in [`roadmap.md`](roadmap.md); this is the short list of what a consumer
 could actually hit.
 
-- **A consumer needs cyrius 6.7.5 or later.** sankoch uses `loop { }`, so anything older fails at
-  compile time. Re-measured for 2.3.0 on every pin from 6.7.5 to 6.7.18: the SFZ parser avoids
-  6.7.9's `f64_parse_n` on purpose, or 6.7.5 to 6.7.8 would fail.
+- **A consumer needs cyrius 6.7.23 or later.** hisab 3.6.0 has functions that return `f32`, which
+  older compilers refuse. Measured for 2.3.1 with a program on `dist/nidhi.cyr`: 6.7.23 and 6.7.24
+  build and run it, and 6.7.18 to 6.7.22 stop at a compile error in `lib/hisab.cyr`. nidhi's own code
+  needs 6.7.21 (`f64_round_ties_away`, `vec_with_capacity`). To take 2.3.1, move `cyrius`, naad,
+  hisab, goonj, sankoch and shravan in one step.
 - **`n_sfz_to_zones` and `n_sfz_to_instrument` can return a negative code** since 2.3.0:
   `NIDHI_ERR_INVALID_PARAMETER` for a 0 or error-code file, `NIDHI_ERR_IMPORT` on a refused
   allocation. A consumer that took `vec_len` of the result unchecked must check it first.
-- **A refused allocation inside a naad constructor still stops at the null page**, by naad's
-  design (its ADR-0006). nidhi checks only what it allocates itself, so `n_engine_new` can still
-  fault on a heap that runs out while it builds naad's envelopes, LFOs and smoothers. dhvani pins 6.6.10, so it
-  moves its toolchain to take 2.2.0 or later.
-- **A consumer on shravan older than 2.9.2 must keep sankoch above shravan** in its own manifest
-  once it is on cyrius 6.6.20 or later, or `n_load_wav` refuses every file. dhvani already does.
-  From shravan 2.9.2 the order decides only which `detect_format` a direct caller gets.
+- **A refused allocation inside most naad constructors still stops at the null page**, by naad's
+  design (its ADR-0006), so `n_engine_new` can still fault on a heap that runs out while it builds
+  naad's envelopes and smoothers. The two constructors nidhi uses that do report it (naad ADR-0010)
+  are acted on since 2.3.1: a voice whose LFO is refused is no voice, and a filter that gets only one
+  of its two channels is off.
+- **A refused allocation inside shravan's decoders ends in a segfault**, so `n_load_wav`,
+  `n_load_wav_from_memory` and `n_stream_reader_open` can fault on a heap that runs out while they
+  decode. Measured for 2.3.1 with shravan 2.12.7, refusing each allocation in turn: loading a
+  2,000-sample file faults at 2 of 13 for a float WAV and at 7 of 18 for a 16-bit FLAC (3 of 14 and 10
+  of 24 in 2.3.0, with shravan 2.12.4). nidhi's own allocations there are checked, so the repair is
+  shravan's.
+- **What nidhi builds inside an allocation scope is gone when the host resets it**
+  ([architecture 001](../architecture/001-the-allocator-never-frees.md)). The dependencies' own
+  tables are not, since naad 2.3.6 and shravan 2.12.7.
 - **Per-zone bus routing does not work.** `output=` is parsed from SFZ, inherited and stored,
   and **read by nothing** — the same shape `volume_db` had before 2.1.0. Planned for 2.5.0. The
   README says so too rather than listing it as a feature.
@@ -125,9 +142,9 @@ could actually hit.
 - **WSOLA amplifies output up to ~588x** where `window_sum` falls under the `1e-6` normalise
   threshold. **Inherited from the oracle**, identical threshold and guard — a port-faithful
   defect, not a port defect. Fixing it is a deliberate divergence needing its own ADR.
-- **About 80 top-level names skip the `n_`/`N` prefix** (86 until 2.2.2 removed six dead SFZ
-  helpers; 2.3.0 swapped five `Sf2*` structs and eight helpers for twelve `sf2_*` field readers).
-  0 collisions measured (all 306 of nidhi's top-level names against the 9,579 in `lib/`, 2.3.0),
+- **69 of 305 top-level names skip the `n_`/`N` prefix**, counted as every top-level `fn`, `var` and
+  `struct` in `src/`.
+  0 collisions measured (all 305 against the 12,995 in `lib/`, enum members included, 2.3.1),
   so this is forward risk only —
   [ADR 0005](../adr/0005-namespace-prefix-scope.md), and
   [architecture 002](../architecture/002-one-flat-namespace.md) for why it matters at all.

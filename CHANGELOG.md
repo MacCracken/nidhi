@@ -1,5 +1,154 @@
 # Changelog
 
+## 2.3.1 — 2026-12-24
+
+**cyrius 6.7.24, and the newest dependencies that do not ask for a newer one.**
+- **A consumer needs cyrius 6.7.23 or later** (6.7.5 for 2.3.0), because hisab 3.6.0 does.
+- **Two faults in dependencies that a host could reach through nidhi are gone.** A compressor or a
+  FLAC first used inside an allocation scope went on reading memory the host had taken back.
+- **The refused allocations that 2.3.0's sweep had missed are reported** instead of written through or
+  ending the host.
+- **The benchmark program runs about 40 % fewer instructions**, all of it from the toolchain.
+
+**No output changes on valid input on x86_64.** The release differential (11,310 lines) is
+byte-identical to 2.3.0 on cyrius 6.7.18. On aarch64 one line moves in the last bits; see below.
+
+**16 suites, 1,291 assertions** (1,059 in 2.3.0).
+
+### Changed — toolchain and dependencies
+
+| | 2.3.0 | 2.3.1 |
+|---|---|---|
+| cyrius | 6.7.18 | 6.7.24 |
+| naad | 2.3.5 | 2.3.6 |
+| shravan | 2.12.4 | 2.12.7 |
+| sankoch | 2.8.9 | 2.10.2 |
+| hisab | 3.5.0 | 3.6.0 |
+| goonj (naad's) | 2.3.2 | 2.4.0 |
+| bayan (shravan's) | 1.11.1 | 1.11.7 |
+
+- sankoch 2.10.3 and later and bayan 1.11.8 and later pin cyrius 6.8, so they wait. The other four are
+  at their newest release.
+- **To take this release, move `cyrius` and all of nidhi's dependencies in one step.** hisab 3.6.0 has
+  functions that return `f32`, which cyrius 6.7.22 and older refuse. Measured with a program on
+  `dist/nidhi.cyr`: 6.7.18 to 6.7.22 stop at a compile error in `lib/hisab.cyr`, 6.7.23 and 6.7.24
+  build and run it. nidhi's own code needs 6.7.21.
+- The stdlib brings three more files into `lib/`: `alloc_scope.cyr`, `cpuid.cyr` and `freelist.cyr`.
+- **On aarch64 the compressor and the limiter can move in the last bits**, because the stdlib's
+  `f64_exp` has another algorithm there since 6.7.21. One of the differential's 11,310 lines differs
+  under qemu, a limiter followed by a compressor: 203 of its 900,002 values moved, by at most 7.8e-16.
+- **The smoke program is 14 % smaller**: 5,589,112 → 4,786,448 bytes.
+
+### Fixed — a first use inside an allocation scope
+
+Since cyrius 6.7.19 a host can put everything a call allocates in a scope (`alloc_push` … `alloc_pop`)
+and take it back at once. Two dependencies built a table on the heap at first use and kept the pointer
+for good, so a first use inside a scope left them reading whatever the host put there next.
+
+| First use inside a scope | With 2.3.0's dependencies | Now |
+|---|---|---|
+| a compressor in an effect chain (naad's dB table) | 512 of 512 later samples wrong | unchanged samples |
+| `n_load_wav` on a FLAC (shravan's tables) | the next FLAC segfaults | loads |
+
+`tests/effect_chain.tcyr` and `tests/io.tcyr` hold both, and fail with the old dependencies. What
+nidhi itself builds in a scope still belongs to that scope
+([architecture 001](docs/architecture/001-the-allocator-never-frees.md)).
+
+### Fixed — refused allocations that 2.3.0 missed
+
+| What | On a refusal, 2.3.0 | Now |
+|---|---|---|
+| `n_effect_chain_add`, `n_stretcher_new`, `n_sfz_clone_region` | written through 0 | 0; `add` leaves the chain unchanged |
+| `n_effect_chain_new`, in its slot list | a chain without a list, and the next use of it crashed | 0 |
+| A voice's filter, when only one channel's could be made | filtered left, dry right | off, and the next note tries again |
+| A voice's pitch or filter LFO | a voice without it for good | no voice: `n_voice_new` returns 0, and so does `n_engine_new` |
+| `n_trim_silence` | ended the host | `NIDHI_ERR_PLAYBACK`, the sample unchanged |
+| `n_recorder_finish_processed`, in its trim | ended the host, take lost | returns the take untrimmed |
+| `n_detect_loop_points` | ended the host | an empty list, or 0 when not even that can be made |
+| `n_sample_detect_onsets` | ended the host | `NIDHI_ERR_PLAYBACK`, no slices |
+| `n_instrument_find_zones` | ended the host | 0, never part of the list |
+| `n_stretch` when it only copies its input | ended the host | an empty vec, or 0 when not even that can be made |
+| An SFZ number of 64 characters or more | the opcode was dropped | parsed in place, nothing to refuse |
+
+- `n_effect_chain_add`, `n_stretcher_new`, `n_stretcher_with_frame_size`, the stretch functions,
+  `n_sfz_clone_region` and `n_sample_detect_onsets` also accept a 0 or an error code as their object,
+  as the zone and sample builders do since 2.3.0. `n_sample_detect_onsets` answers
+  `NIDHI_ERR_INVALID_PARAMETER` to it.
+- **Copies and lists whose length is known are sized once**: the trimmed take, the downmix and
+  crossings of loop detection, the onset energies and an engine's voices. They grew by doubling, and
+  each outgrown buffer stayed behind. A 128-voice engine left 896 bytes that way.
+- The comments of the stretch functions now say what they answer: the samples, an empty vec, or 0. The
+  other paths of a stretch gave that 0 on an exhausted heap in 2.3.0 already. Test for it before
+  `vec_len`.
+- **Still open, as in 2.3.0:** the envelopes and smoothers a voice takes from naad stop the process when
+  refused, by naad's design (its ADR-0006). And shravan's decoders write through a refused allocation,
+  so loading an audio file can segfault when the heap runs out. `SECURITY.md` and
+  [state.md](docs/development/state.md) list both.
+- `n_trim_silence` and `n_sample_detect_onsets` can fail now and are not `#must_use`. 2.3.0 counted that
+  marker as an API change, so it waits for the next minor release, with the other functions that lack
+  it ([roadmap](docs/development/roadmap.md)).
+- `tests/alloc_refused.tcyr` now covers these (203 assertions, was 62), and stops in a segfault on
+  2.3.0's source. The long SFZ numbers are in `tests/sfz.tcyr`.
+
+### Changed — stdlib in place of nidhi's own
+
+- `n_round_half_away` is the stdlib's `f64_round_ties_away` and `n_vec_with_cap` its
+  `vec_with_capacity`, both there since cyrius 6.7.21. Answers are the same, to the bit.
+- SFZ numbers go through `f64_parse_n`. `n_sfz_parse_span`, an internal helper that copied each number
+  for the older `f64_parse`, is gone.
+
+### Performance
+
+Against 2.3.0 on cyrius 6.7.18, minimum of 24 rounds in a rotating order, on a loaded machine
+([BENCHMARKS.md](BENCHMARKS.md)):
+
+| Benchmark | 2.3.0 | 2.3.1 | |
+|---|---|---|---|
+| `fill_buffer_stereo/16` | 2.464 ms | 1.427 ms | −42 % |
+| `fill_buffer_stereo_filtered_8v` | 2.040 ms | 1.018 ms | −50 % |
+| `interpolation_cubic` | 73 ns | 37 ns | −49 % |
+| `wsola_1sec_2x` | 504.4 ms | 315.2 ms | −38 % |
+
+The whole program retires 9.05 billion instructions where it retired 15.12. 2.3.0's source on the new
+toolchain retires the same 9.05, so none of it is nidhi's own doing.
+
+### Tests and CI
+
+- **CI and the release workflow download the cyrius installer before running it.** In `curl | sh` a
+  failed download gave `sh` an empty script, which exits 0, and the job went on without a toolchain.
+- Every test, fuzz harness and benchmark ends in `SYS_EXIT`. A literal 60 is another call on agnos.
+- `tests/sample.tcyr` holds the exact frame of each onset, worked out by hand. It checked a range.
+- All 16 suites were also run on aarch64 (qemu) and agnos (mirshi) for this release, and all 1,291
+  assertions pass on each. One is a one-second limit in `tests/capture.tcyr`: under qemu on a busy
+  machine it was missed once and met in three more runs. CI runs x86_64 only.
+- The test build's warnings about undefined names, a `strlen` of a `Str`, a mixed comparison and ignored
+  results are repaired. What remains is no fault: `detect_format`, defined by both sankoch and shravan;
+  the `alloc` that `tests/alloc_refused.tcyr` replaces on purpose; and a new note on about 156,000 bytes
+  of static data, which is the dependencies' tables.
+
+### License file
+
+- **The repository now has a `LICENSE` file.** It holds the GPL notice for version 3 of the License only,
+  as the manifest and the README already said. The license itself does not change.
+
+### Documentation
+
+- `SECURITY.md` described the Rust crate. It now describes this port and its dependencies.
+- **A duplicate `var` is not always silent.** cyrius warns when both values are constants and they
+  differ, on 6.7.5, 6.7.18 and 6.7.24 alike. Architecture 002, ADR 0005 and CONTRIBUTING said it never
+  does.
+- **Serde is no longer blocked by the language**: a copy of `NZone` with its 34 fields went to JSON and
+  back with every bit in place. It waits for a consumer ([ADR 0003](docs/adr/0003-serde-is-not-ported.md)).
+- 69 of nidhi's 305 top-level names lack the `n_`/`N` prefix; the notes said about 80.
+- **Cyrius is not f64-only**, as the benchmark notes and the port briefs said. It has `f32`, and nidhi
+  uses none.
+- **`#inline` takes more than brief 13 said.** Its limits were those of cyrius 6.7.22 and older: 2
+  parameters, 32 tokens, no branch and no local. Since 6.7.23 they are 6 parameters and 64 tokens, with
+  branches and locals allowed; a loop is still refused. Brief 10 now opens with what else the language
+  has gained since the port.
+- The analysis table in `docs/benchmarks-rust-v-cyrius.md` said high-pass, band-pass and notch voices
+  still allocate per sample. They have not since 2.2.1.
+
 ## 2.3.0 — 2026-11-18
 
 The rest of 2.2.2's hardening, from the roadmap's 2.3.0 section.

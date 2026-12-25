@@ -6,9 +6,12 @@
 `rust-old/` was the **parity oracle**. The port is complete and it was retired in 2.0.4; it
 lives in git history, and `tests/golden.tcyr` carries the values captured from it.
 
+The briefs in this folder describe cyrius 6.2 and 6.3.
+[Brief 10](10-cyrius-language.md) opens with what the language has gained since.
+
 ## Key decisions (locked)
 
-- **D1 — Samples/floats are f64.** Cyrius has no f32 width (everything is i64; floats are
+- **D1 — Samples/floats are f64.** nidhi uses no `f32` (everything is i64; floats are
   f64 bit-patterns). naad stores samples as "vec of f64"; shravan: "all samples are f64 bit
   patterns in vecs." So every Rust `f32` → f64. The port will NOT be bit-identical to Rust's
   f32 internals; that's expected and fine for benchmarking parity.
@@ -94,8 +97,9 @@ the re-run parity audit) has since shipped.
 
 ## Cyrius gotchas (learned while porting — save time on every module)
 
-- **No inline comments inside a `struct { }` body** — `field;  # note` breaks the parser
-  (`expected '(', got fn` reported at a *later* line). Put field notes in a comment above the struct.
+- **No inline comments inside a `struct { }` body** — `field;  # note` broke the parser
+  (`expected '(', got fn` reported at a *later* line). cyrius 6.7.24 accepts them; the house style
+  is still to put field notes in a comment above the struct.
 - **Self-contained modules + LSP**: `src/*.cyr` have NO includes; they rely on the test/bundle to
   include stdlib + deps first. The LSP analyzes a module standalone, so it flags cross-module
   symbols (e.g. `N_F32_EPSILON` from f64_util) as "undefined" — **expected**, not a real error;

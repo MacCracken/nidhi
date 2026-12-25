@@ -40,7 +40,7 @@ production libraries naad/shravan are f64 throughout. Follow naad/shravan.
 
 ## 1. The everything-is-i64 float model
 
-Cyrius has no float type. An f64 is a 64-bit slot holding the **IEEE-754 bit
+nidhi declares no float type. An f64 is a 64-bit slot holding the **IEEE-754 bit
 pattern**; arithmetic goes through builtins. From naad/shravan the vocabulary is:
 
 - Construct from an integer: `f64_from(440)` → the f64 for 440.0.

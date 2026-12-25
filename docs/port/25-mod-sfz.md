@@ -36,7 +36,7 @@ Cyrius shapes: `SfzRegion`/`SfzFile` become heap structs with `#derive(accessors
 → pointer-or-null (0 = None). `Option<u8>`/`Option<usize>` for `key`/return values → use a sentinel:
 recommend returning `-1` for None and `0..127` for Some from `parse_note_or_number`. `Vec<T>` →
 dynamic array struct (ptr,len,cap). `(String,u8,f32)` cc tuple → 3-field heap struct. Floats are f64
-bit-patterns; the Rust source is f32 but Cyrius has only f64 — store as f64, all arithmetic via
+bit-patterns; the Rust source is f32 but nidhi uses only f64 — store as f64, all arithmetic via
 `f64_*`. Error codes: `parse` never errors here; return an `Ok` sentinel (e.g. pointer to SfzFile,
 or 0-on-error convention — but no error path exists in the current code).
 

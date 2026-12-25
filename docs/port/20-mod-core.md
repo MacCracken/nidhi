@@ -203,7 +203,7 @@ All fields are `pub(crate)` (module-private; exposed only via getters). **Field 
 
 ## Port checklist / gotchas
 
-- **f32→f64 only**: no f32 in Cyrius; `filter_resonance` default `0.707`, denormal threshold, and all clamps become f64 constants.
+- **f32→f64 only**: the port uses no `f32`; `filter_resonance` default `0.707`, denormal threshold, and all clamps become f64 constants.
 - **Clamps are the logic** — every `with_*` clamp above must be ported; skipping them changes serialized/roundtrip parity.
 - **`Switch` velocity curve** branches on raw integer `vel > 64`, all others on `v = vel/127.0`.
 - **`0` is overloaded as "disabled/end-of-sample"** for loop_start/loop_end/sample_end/filter_cutoff/lfo rates/time_stretch — preserve that sentinel meaning; downstream engine code depends on it.
