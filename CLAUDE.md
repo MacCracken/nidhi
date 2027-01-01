@@ -28,7 +28,7 @@ Declared in `cyrius.cyml [deps.*]` (git + tag + `dist/*.cyr` bundle), resolved b
 
 - **naad** (2.3.6) — DSP: SVF/biquad filters, ADSR, LFOs, effects, voice management, interpolation,
   onset/normalize helpers. **Use naad fully** — do not reimplement DSP naad already provides.
-- **shravan** (2.12.7) — audio codecs (WAV decode/encode + streaming), behind the `io` module. It
+- **shravan** (2.12.11) — audio codecs (WAV decode/encode + streaming), behind the `io` module. It
   declares its own bayan (the JSON-only bundle), so nidhi does not list the `bayan` stdlib leaf:
   listing it links the full bayan instead.
 - **sankoch** (2.10.2) — compression, shravan's dep; the copy the 6.7.24 snapshot bundles. Kept above

@@ -33,6 +33,7 @@ Every change must pass:
 
 ```bash
 cyrius deps                                        # resolve lib/ from the pins
+./scripts/check-notices.sh                         # LICENSE-THIRD-PARTY is that of lib/shravan.cyr
 cyrius build programs/smoke.cyr build/nidhi-smoke   # the build-chain smoke test
 cyrius test                                        # all tests/*.tcyr
 cyrius fuzz                                        # fuzz/*.fcyr never-crash harnesses

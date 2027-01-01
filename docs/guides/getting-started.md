@@ -54,10 +54,13 @@ how every 2.0.7 optimisation was proven bit-identical.
 
 ## Releasing
 
-1. `./bump-version.sh X.Y.Z` (VERSION is the single source of truth; `cyrius.cyml` derives it).
-2. Add a CHANGELOG entry.
-3. `cyrius distlib` to restamp the bundle.
-4. Record any performance change in `bench-history.csv` — never claim a win without before/after.
+1. `./bump-version.sh X.Y.Z` (VERSION is the single source of truth; `cyrius.cyml` derives it). The
+   version that `programs/smoke.cyr` prints is changed by hand.
+2. When shravan's tag has moved: `./scripts/check-notices.sh --write` takes its notices into
+   `LICENSE-THIRD-PARTY`. CI stops where the two differ.
+3. Add a CHANGELOG entry.
+4. `cyrius distlib` to restamp the bundle.
+5. Record any performance change in `bench-history.csv` — never claim a win without before/after.
 
 See [`../adr/template.md`](../adr/template.md) when a choice deserves an ADR — in particular any
 **deliberate divergence from the oracle**. [`../adr/README.md`](../adr/README.md) lists them.

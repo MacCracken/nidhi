@@ -5,6 +5,10 @@
 
 ## Version
 
+**2.3.2** — 2027-01-01. shravan 2.12.11 and the notices of what it is ported from
+(`LICENSE-THIRD-PARTY`, `COPYING`); no change in nidhi's own code. AAC noise is the same at every load,
+and a heap that runs out while a file decodes is an error and no crash (the exceptions are below).
+
 **2.3.1** — 2026-12-24. cyrius 6.7.24 and the newest dependencies that pin it or an older one:
 - two faults in dependencies that a host could reach through nidhi are closed: a compressor or a
   FLAC first used inside an allocation scope went on reading memory the host had taken back;
@@ -78,9 +82,10 @@ Direct (declared in `cyrius.cyml`):
 - **naad** 2.3.6 — DSP (SVF filters, ADSR, LFOs, effects, voice management, interpolation)
 - **sankoch** 2.10.2 — compression, shravan's dep. Kept above shravan: both define `detect_format`,
   and the last definition wins every call. Since shravan 2.9.2 only a direct caller sees it
-- **shravan** 2.12.7 — audio codecs, behind `src/io.cyr`. `n_load_wav` reads the file itself and
-  decodes through shravan's `codec_open` dispatch (WAV, AIFF, FLAC, OGG, MP3, ALAC, AAC/MP4,
-  Opus). `n_load_wav_from_memory` and the stream reader are WAV-only, as in the oracle
+- **shravan** 2.12.11 — audio codecs, behind `src/io.cyr`. `n_load_wav` reads the file itself and
+  decodes through shravan's `codec_open` dispatch (WAV, AIFF, FLAC, MP3, ALAC, AAC/MP4,
+  Ogg Opus; no Ogg Vorbis). `n_load_wav_from_memory` and the stream reader are WAV-only, as in the
+  oracle
 - **hisab** 3.6.0 — math
 
 Transitive, resolved into `lib/`: **goonj** 2.4.0, **bayan** 1.11.7 (`dist/bayan-json.cyr`,
@@ -114,12 +119,16 @@ could actually hit.
   naad's envelopes and smoothers. The two constructors nidhi uses that do report it (naad ADR-0010)
   are acted on since 2.3.1: a voice whose LFO is refused is no voice, and a filter that gets only one
   of its two channels is off.
-- **A refused allocation inside shravan's decoders ends in a segfault**, so `n_load_wav`,
-  `n_load_wav_from_memory` and `n_stream_reader_open` can fault on a heap that runs out while they
-  decode. Measured for 2.3.1 with shravan 2.12.7, refusing each allocation in turn: loading a
-  2,000-sample file faults at 2 of 13 for a float WAV and at 7 of 18 for a 16-bit FLAC (3 of 14 and 10
-  of 24 in 2.3.0, with shravan 2.12.4). nidhi's own allocations there are checked, so the repair is
-  shravan's.
+- **An MP3 can load with no samples when the heap runs out.** shravan's `mp3_decode` then answers with the
+  file's header and an empty list, so `n_load_wav` returns a Sample of 0 frames in place of an error: test
+  `NSample_frames`. Measured for 2.3.2: a minute of stereo does so under a limit of 30 to 70 MB. Every
+  other format answers `NIDHI_ERR_IMPORT`. Refusing each heap allocation in turn, alone and with all after
+  it, while 13 small files load (WAV, AIFF, FLAC, MP3, AAC, ALAC, Opus), ended the process at none of 756
+  with shravan 2.12.11, and at 773 of 1,210 with the 2.12.7 of 2.3.1.
+- **The blocks that a shravan decoder keeps between calls are not checked.** It takes them at its first use
+  from the stdlib's `freelist`, which maps its own memory, and a refusal there can still end in a segfault:
+  at the one block of a WAV, at each of an MP3's 57. nidhi's own allocations are checked, so both repairs
+  are shravan's.
 - **What nidhi builds inside an allocation scope is gone when the host resets it**
   ([architecture 001](../architecture/001-the-allocator-never-frees.md)). The dependencies' own
   tables are not, since naad 2.3.6 and shravan 2.12.7.

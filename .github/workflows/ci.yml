@@ -39,6 +39,10 @@ jobs:
       - name: Resolve dependencies
         run: cyrius deps
 
+      - name: Notices
+        # LICENSE-THIRD-PARTY has to be that of the shravan which the program holds.
+        run: ./scripts/check-notices.sh
+
       - name: Build
         # [build].entry / [build].output in cyrius.cyml are the source of
         # truth for WHAT to compile — the same rule as the toolchain pin

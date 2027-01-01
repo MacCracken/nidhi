@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.3.2 — 2027-01-01
+
+**The notices of the code that shravan is ported from.** nidhi's own code has not changed.
+- ⚠ **A program built with nidhi has to bring `LICENSE-THIRD-PARTY` and `COPYING` along,** in its
+  documentation or beside it. It holds shravan's audio codecs, which are ported in part from libopus,
+  libFLAC, FFmpeg and others, and their licenses ask for that. nidhi did not say so, and its own
+  release, `nidhi-smoke`, went out without them. The release has both files now.
+- **shravan 2.12.7 → 2.12.11.** A consumer moves its own tag of shravan in the same step. A host sees
+  two things of it:
+  - AAC decodes its noise to the same samples at every load. They are not the samples of 2.3.1, where
+  the
+    noise went on from where the last load had left it. Every other file loads as before, to the bit.
+  - When the heap runs out while an audio file decodes, the loaders answer `NIDHI_ERR_IMPORT`. Most such
+    refusals ended the process. An MP3 can still come back with no samples
+    ([state.md](docs/development/state.md)).
+- An Ogg file with Vorbis is refused with `NIDHI_ERR_IMPORT`, as before. Only shravan's own functions
+  have
+  a code for it now (`ERR_VORBIS`).
+- `scripts/check-notices.sh`, in CI: `LICENSE-THIRD-PARTY` is that of the shravan in `lib/`, word for
+  word.
+- `sha256sum -c SHA256SUMS` works beside a release's files. The list had the program's folder in its
+  name.
+
+**16 suites, 1,291 assertions**, as in 2.3.1, and all pass on x86_64, on aarch64 under qemu and on AGNOS
+under mirshi. The four fuzz harnesses find no crash.
+- **Loading, against shravan 2.12.7:** 49 files made with ffmpeg (WAV, AIFF, FLAC, MP3, AAC, ALAC and
+  Opus, mono to 5.1, some cut short or not audio). 47 give the same bits or the same refusal. The other
+  two are AAC with noise, as loud as before.
+- **Refused allocations:** each heap allocation refused in turn while 13 small files load. None of 756
+  ends the process; with shravan 2.12.7 it was 773 of 1,210.
+- **The smoke program** is 4,803,192 bytes (4,786,448 in 2.3.1).
+- A consumer still needs cyrius 6.7.23 or later: a program that loads files was built and run with
+  6.7.23 too.
+
 ## 2.3.1 — 2026-12-24
 
 **cyrius 6.7.24, and the newest dependencies that do not ask for a newer one.**

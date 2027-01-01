@@ -112,8 +112,9 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           NAME="${{ github.event.repository.name }}"
           git archive --format=tar.gz --prefix="$NAME-$TAG/" -o "$NAME-$TAG.tar.gz" HEAD
-          sha256sum "$NAME-$TAG.tar.gz" "$BUILD_OUTPUT" > SHA256SUMS 2>/dev/null \
-            || sha256sum "$NAME-$TAG.tar.gz" > SHA256SUMS
+          sha256sum "$NAME-$TAG.tar.gz" LICENSE-THIRD-PARTY COPYING > SHA256SUMS
+          # By its bare name, as it downloads: `sha256sum -c SHA256SUMS` finds it there.
+          (cd "$(dirname "$BUILD_OUTPUT")" && sha256sum "$(basename "$BUILD_OUTPUT")") >> SHA256SUMS
 
       - name: Create release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2 (pinned — CVE-21)
@@ -123,4 +124,6 @@ jobs:
           files: |
             ${{ github.event.repository.name }}-${{ github.ref_name }}.tar.gz
             SHA256SUMS
+            LICENSE-THIRD-PARTY
+            COPYING
             ${{ env.BUILD_OUTPUT }}

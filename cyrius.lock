@@ -3,7 +3,7 @@ commit	c6418ec607b4bf8033d91e7236012326290b39aa	goonj	https://github.com/MacCrac
 commit	4b40cacf67983dd81f7924e778f89d68f6d5d1ac	hisab	https://github.com/MacCracken/hisab.git	3.6.0
 commit	e95578524b475d3364fd485d53d0e76af56de880	naad	https://github.com/MacCracken/naad.git	2.3.6
 commit	c1ae704964d491628447ac37af65649a827a1726	sankoch	https://github.com/MacCracken/sankoch.git	2.10.2
-commit	e6dba27c86c4438f48396f59948c2fbdf3df1670	shravan	https://github.com/MacCracken/shravan.git	2.12.7
+commit	e77915b7df64c2d03a8daf3f6f9392fcced31505	shravan	https://github.com/MacCracken/shravan.git	2.12.11
 fa27785c5bd852b58a8194d8270d66595668fb48ef31ed9e5bdca903f6e3e474  lib/alloc.cyr
 f952980af337ed029e5845c133be16e808c8f9c1bdd30314eda097ddc6044649  lib/alloc_agnos.cyr
 4e0c65176fa134a0dcb2d0b84f9047a57f77ec8dd93add6580690550708690c6  lib/alloc_cx.cyr
@@ -38,7 +38,7 @@ f7a1e1c439d65f16083216151eeea6fb0a69069ef2c1d622dac9a1723e3bc17b  lib/io.cyr
 e66e0d3c1886cfc2b56551f8a7530a7a88647e3d0bc787c56974420259d903af  lib/result.cyr
 55e87116852324fb2d01db9d3b557f6576225959b3762a8d19f1a6e20c108ca5  lib/sakshi.cyr
 532c80abafb76c71b11dd8f2e8b35f1d801566d563f8d9f6720f44b36a514476  lib/sankoch.cyr
-a892150e963e09e9c70e6025ddb3cb0235156aeba81a3adba15cc1a2f5337fed  lib/shravan.cyr
+c3b73a033210e3a1357ce046369e394a4e562efaf7d8495c8edc38e1139acceb  lib/shravan.cyr
 c0664f69cd1f5b04c4b971e6a3f9ecb0e74ec1fd9be2849d1c1aae57c4095d11  lib/simd.cyr
 e544c6dbc67c9a23b2bb1848a7faaa4fc63c90154e3f10b9982f7431357da522  lib/slice.cyr
 7880134d88fee3b04f697dfda6adf239cf954cfd09bcec15bbe6bff9db71c51d  lib/str.cyr

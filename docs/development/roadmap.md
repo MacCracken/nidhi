@@ -4,7 +4,7 @@
 > Shipped work lives in [`CHANGELOG.md`](../../CHANGELOG.md); current state is in
 > [`state.md`](state.md); decisions are in [`docs/adr/`](../adr/).
 
-Current: **2.3.1**. Each minor release below has one theme, and each item says why it is there.
+Current: **2.3.2**. Each minor release below has one theme, and each item says why it is there.
 
 - **The order is by harm, then readiness.** 2.4.0 fixes the largest audible SFZ gap, but needs a
   design ADR first. 2.5.0 adds capability no consumer is blocked on yet. 2.6.0 holds the oracle
@@ -50,7 +50,7 @@ New capability, with additive API. No consumer is blocked on either today.
       - there is no 2^26 ceiling.
 
       On a 10 s file the first chunk costs 332 KB and 0.28 ms, against 10.3 MB and 6.1 ms today.
-      (Measured with shravan 2.12.4; 2.12.7 has the same functions.) The total heap still equals the
+      (Measured with shravan 2.12.4; 2.12.11 has the same functions.) The total heap still equals the
       decoded size, unless the host runs the whole read in an allocation scope and resets it, which
       cyrius has since 6.7.19 (`alloc_push`). A scope per chunk does not work: a shravan decoder has
       to be fed in the scope it was created in. What it takes:

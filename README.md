@@ -24,9 +24,10 @@ in git history — see [`docs/port/oracle-build-identity.md`](docs/port/oracle-b
 - **Effects** — per-instrument chain (reverb, delay, chorus, compressor, limiter) via naad. The
   reverb and chorus work since 2.2.2; before that they were a 1-sample resonator and a passthrough
   ([ADR 0011](docs/adr/0011-effect-slots-get-the-parameters-meant.md))
-- **Audio loading** — `n_load_wav` takes WAV and, via shravan's dispatch, AIFF, FLAC, OGG, MP3,
-  ALAC, AAC/MP4 and Opus; `n_load_wav_from_memory` and the chunked reader take WAV. Files with
-  more than two channels load their front pair, and every sample plays at its own rate's pitch
+- **Audio loading** — `n_load_wav` takes WAV and, via shravan's dispatch, AIFF, FLAC, MP3,
+  ALAC, AAC/MP4 and Ogg Opus (no Vorbis); `n_load_wav_from_memory` and the chunked reader take WAV.
+  Files with more than two channels load their front pair, and every sample plays at its own rate's
+  pitch
 - **Time-stretching** — WSOLA and OLA (offline)
 - **Allocation-free render path** — asserted, not assumed: `tests/engine.tcyr` pins a zero-byte
   `alloc_used()` delta across a rendered block at 8 and 64 voices
@@ -131,4 +132,9 @@ dependencies. That is why symbols carry an `n_` / `N` prefix, most of them so fa
 
 ## License
 
-GPL-3.0-only, version 3 of the License only. See [LICENSE](LICENSE).
+GPL-3.0-only, version 3 of the License only. See [LICENSE](LICENSE), and [COPYING](COPYING) for the
+license's text.
+
+A program built with nidhi holds the audio codecs of shravan, which are ported in part from libopus,
+libFLAC, FFmpeg and others. Their notices are in [LICENSE-THIRD-PARTY](LICENSE-THIRD-PARTY). That file
+and `COPYING` have to stay with every copy of the program, in its documentation or beside it.
