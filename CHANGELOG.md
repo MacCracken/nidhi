@@ -10,14 +10,13 @@
 - **shravan 2.12.7 → 2.12.11.** A consumer moves its own tag of shravan in the same step. A host sees
   two things of it:
   - AAC decodes its noise to the same samples at every load. They are not the samples of 2.3.1, where
-  the
-    noise went on from where the last load had left it. Every other file loads as before, to the bit.
+    the noise went on from where the last load had left it. Every other file loads as before, to the
+    bit.
   - When the heap runs out while an audio file decodes, the loaders answer `NIDHI_ERR_IMPORT`. Most such
     refusals ended the process. An MP3 can still come back with no samples
     ([state.md](docs/development/state.md)).
 - An Ogg file with Vorbis is refused with `NIDHI_ERR_IMPORT`, as before. Only shravan's own functions
-  have
-  a code for it now (`ERR_VORBIS`).
+  have a code for it now (`ERR_VORBIS`).
 - `scripts/check-notices.sh`, in CI: `LICENSE-THIRD-PARTY` is that of the shravan in `lib/`, word for
   word.
 - `sha256sum -c SHA256SUMS` works beside a release's files. The list had the program's folder in its
